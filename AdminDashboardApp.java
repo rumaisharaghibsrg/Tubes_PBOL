@@ -28,18 +28,31 @@ public class AdminDashboardApp {
     static CardLayout cardLayout = new CardLayout();
     static JPanel content = new JPanel(cardLayout);
     static JLabel navBooks, navUsers, navOrders;
+    static String currentPage = "";
+    private static final java.util.Map<String, ImageIcon> ICON_CACHE = new java.util.HashMap<>();
 
     static String rupiah(long value) {
         return "Rp " + NumberFormat.getInstance(Locale.forLanguageTag("id-ID")).format(value);
     }
 
-    static JLabel loadIcon(String path, int width, int height) {
-        JLabel label = new JLabel();
-        if (path != null && new File(path).exists()) {
+    static ImageIcon getScaledIcon(String path, int width, int height) {
+        if (path == null || path.trim().isEmpty()) return null;
+        String key = path + ":" + width + "x" + height;
+        if (ICON_CACHE.containsKey(key)) return ICON_CACHE.get(key);
+        if (new File(path).exists()) {
             ImageIcon icon = new ImageIcon(path);
             Image img = icon.getImage().getScaledInstance(width, height, Image.SCALE_SMOOTH);
-            label.setIcon(new ImageIcon(img));
+            ImageIcon scaled = new ImageIcon(img);
+            ICON_CACHE.put(key, scaled);
+            return scaled;
         }
+        return null;
+    }
+
+    static JLabel loadIcon(String path, int width, int height) {
+        JLabel label = new JLabel();
+        ImageIcon icon = getScaledIcon(path, width, height);
+        if (icon != null) label.setIcon(icon);
         return label;
     }
 
@@ -356,6 +369,10 @@ public class AdminDashboardApp {
     }
 
     public static void main(String[] args) {
+        if (BukaBukuApp.currentUser == null || !"Admin".equalsIgnoreCase(BukaBukuApp.currentUser.role)) {
+            BukaBukuApp.main(args);
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
             try {
                 Database.initialize();
@@ -367,66 +384,125 @@ public class AdminDashboardApp {
     }
 
     static void createAndShowGUI() {
-        frame = new JFrame("BukaBuku - Admin Dashboard");
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(1360, 820);
-        frame.setMinimumSize(new Dimension(1100, 680));
-        frame.setLayout(new BorderLayout());
-        frame.getContentPane().setBackground(SOFT_PINK);
+        openFromFrame(null);
+    }
 
-        // --- SIDEBAR DENGAN LOGO & TULISAN BUKABUKU ---
-        JPanel sidebar = new JPanel();
-        sidebar.setBackground(DUSTY_ROSE);
-        sidebar.setPreferredSize(new Dimension(260, 0));
-        sidebar.setBorder(new EmptyBorder(30, 0, 20, 0));
-        sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
+    static void openFromFrame(JFrame previousFrame) {
+        Runnable buildAndShow = () -> {
+            JFrame oldFrame = frame;
+            cardLayout = new CardLayout();
+            content = new JPanel(cardLayout);
+            content.setOpaque(true);
+            content.setBackground(SOFT_PINK);
+            content.setDoubleBuffered(true);
 
-        JPanel brandPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
-        brandPanel.setOpaque(false);
-        brandPanel.setMaximumSize(new Dimension(260, 55));
-        brandPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+            JFrame newFrame = new JFrame("BukaBuku - Admin Dashboard");
+            frame = newFrame;
+            newFrame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            newFrame.setSize(1360, 820);
+            newFrame.setMinimumSize(new Dimension(1100, 680));
+            newFrame.setBackground(SOFT_PINK);
 
-        JLabel logoIcon = loadIcon("assets/bukabuku.png", 42, 42);
-        if (logoIcon.getIcon() == null) {
-            logoIcon.setText("📖");
-            logoIcon.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 28));
-            logoIcon.setForeground(WHITE);
+            JPanel contentPane = new JPanel(new BorderLayout());
+            contentPane.setOpaque(true);
+            contentPane.setBackground(SOFT_PINK);
+            newFrame.setContentPane(contentPane);
+
+            // --- SIDEBAR DENGAN LOGO & TULISAN BUKABUKU ---
+            JPanel sidebar = new JPanel();
+            sidebar.setOpaque(true);
+            sidebar.setBackground(DUSTY_ROSE);
+            sidebar.setPreferredSize(new Dimension(260, 0));
+            sidebar.setBorder(new EmptyBorder(30, 0, 20, 0));
+            sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
+
+            JPanel brandPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
+            brandPanel.setOpaque(false);
+            brandPanel.setMaximumSize(new Dimension(260, 55));
+            brandPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+            JLabel logoIcon = loadIcon("assets/bukabuku.png", 42, 42);
+            if (logoIcon.getIcon() == null) {
+                logoIcon.setText("📖");
+                logoIcon.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 28));
+                logoIcon.setForeground(WHITE);
+            }
+
+            JLabel brandText = new JLabel("BukaBuku");
+            brandText.setFont(new Font("Segoe UI", Font.BOLD, 24));
+            brandText.setForeground(WHITE);
+
+            brandPanel.add(logoIcon);
+            brandPanel.add(brandText);
+
+            sidebar.add(brandPanel);
+            sidebar.add(Box.createVerticalStrut(35));
+
+            navUsers = menuItem("Manajemen Pengguna", "Users");
+            navBooks = menuItem("Katalog & Stok Buku", "Books");
+            navOrders = menuItem("Pesanan Masuk", "Orders");
+
+            JLabel navPreviewUser = sidebarItem("Lihat Beranda User", () -> {
+                JFrame currentAdminFrame = frame;
+                frame = null;
+                BukaBukuApp.openUserCatalog(currentAdminFrame);
+            });
+            JLabel navLogout = sidebarItem("Logout", () -> {
+                int choice = JOptionPane.showConfirmDialog(frame,
+                        "Apakah Anda yakin ingin logout?", "Konfirmasi Logout",
+                        JOptionPane.YES_NO_OPTION);
+                if (choice == JOptionPane.YES_OPTION) {
+                    BukaBukuApp.currentUser = null;
+                    BukaBukuApp.orderHistory.clear();
+                    BukaBukuApp.wishlistData.clear();
+                    BukaBukuApp.cartData.clear();
+                    JFrame currentAdminFrame = frame;
+                    frame = null;
+                    BukaBukuApp.showLoginFromAdmin(currentAdminFrame);
+                }
+            });
+
+            sidebar.add(navUsers);
+            sidebar.add(Box.createVerticalStrut(4));
+            sidebar.add(navBooks);
+            sidebar.add(Box.createVerticalStrut(4));
+            sidebar.add(navOrders);
+            sidebar.add(Box.createVerticalGlue());
+            sidebar.add(navPreviewUser);
+            sidebar.add(Box.createVerticalStrut(4));
+            sidebar.add(navLogout);
+
+            content.add(new UserPanel(), "Users");
+            content.add(new BookPanel(), "Books");
+            content.add(new OrderPanel(), "Orders");
+
+            contentPane.add(sidebar, BorderLayout.WEST);
+            contentPane.add(content, BorderLayout.CENTER);
+            newFrame.setLocationRelativeTo(null);
+            currentPage = "";
+            switchMenu("Books");
+            newFrame.setVisible(true);
+
+            if (oldFrame != null && oldFrame != previousFrame) {
+                oldFrame.dispose();
+            }
+            if (previousFrame != null) {
+                previousFrame.dispose();
+            }
+        };
+
+        if (SwingUtilities.isEventDispatchThread()) {
+            buildAndShow.run();
+        } else {
+            SwingUtilities.invokeLater(buildAndShow);
         }
-
-        JLabel brandText = new JLabel("BukaBuku");
-        brandText.setFont(new Font("Segoe UI", Font.BOLD, 24));
-        brandText.setForeground(WHITE);
-
-        brandPanel.add(logoIcon);
-        brandPanel.add(brandText);
-
-        sidebar.add(brandPanel);
-        sidebar.add(Box.createVerticalStrut(35));
-
-        navUsers = menuItem("Manajemen Pengguna", "Users");
-        navBooks = menuItem("Katalog & Stok Buku", "Books");
-        navOrders = menuItem("Pesanan Masuk", "Orders");
-
-        sidebar.add(navUsers);
-        sidebar.add(Box.createVerticalStrut(4));
-        sidebar.add(navBooks);
-        sidebar.add(Box.createVerticalStrut(4));
-        sidebar.add(navOrders);
-        sidebar.add(Box.createVerticalGlue());
-
-        content.setBackground(SOFT_PINK);
-        content.add(new UserPanel(), "Users");
-        content.add(new BookPanel(), "Books");
-        content.add(new OrderPanel(), "Orders");
-
-        frame.add(sidebar, BorderLayout.WEST);
-        frame.add(content, BorderLayout.CENTER);
-        frame.setLocationRelativeTo(null);
-        switchMenu("Books");
-        frame.setVisible(true);
     }
 
     static JLabel menuItem(String text, String page) {
+        return sidebarItem(text, () -> switchMenu(page));
+    }
+
+    static JLabel sidebarItem(String text, Runnable onClick) {
         JLabel item = new JLabel(text, SwingConstants.CENTER);
         item.setFont(new Font("Segoe UI", Font.BOLD, 15));
         item.setForeground(SOFT_PINK);
@@ -438,7 +514,7 @@ public class AdminDashboardApp {
         item.setPreferredSize(new Dimension(260, 50));
         item.setBorder(new EmptyBorder(14, 16, 14, 16));
         item.addMouseListener(new MouseAdapter() {
-            public void mouseClicked(MouseEvent e) { switchMenu(page); }
+            public void mouseClicked(MouseEvent e) { onClick.run(); }
             public void mouseEntered(MouseEvent e) {
                 if (!item.getBackground().equals(LIGHT_CREAM)) {
                     item.setBackground(new Color(185, 120, 122));
@@ -456,19 +532,9 @@ public class AdminDashboardApp {
     }
 
     static void switchMenu(String page) {
+        if (page.equals(currentPage)) return;
+        currentPage = page;
         cardLayout.show(content, page);
-        for (Component component : content.getComponents()) {
-            if ("Books".equals(page) && component instanceof BookPanel) {
-                ((BookPanel) component).loadData();
-                ((BookPanel) component).updateStats();
-            } else if ("Users".equals(page) && component instanceof UserPanel) {
-                ((UserPanel) component).loadData();
-                ((UserPanel) component).updateStats();
-            } else if ("Orders".equals(page) && component instanceof OrderPanel) {
-                ((OrderPanel) component).loadData();
-                ((OrderPanel) component).updateStats();
-            }
-        }
         resetMenu(navUsers);
         resetMenu(navBooks);
         resetMenu(navOrders);
@@ -1187,18 +1253,23 @@ public class AdminDashboardApp {
     }
 
     static class BookImageRenderer extends DefaultTableCellRenderer {
+        private final JLabel label = new JLabel("", SwingConstants.CENTER);
+
+        BookImageRenderer() {
+            label.setOpaque(true);
+            label.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        }
+
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
                                                        boolean focus, int row, int column) {
-            JLabel label = new JLabel("", SwingConstants.CENTER);
-            label.setOpaque(true);
             label.setBackground(selected ? SOFT_PINK : WHITE);
-            if (value != null && new File(value.toString()).exists()) {
-                ImageIcon icon = new ImageIcon(value.toString());
-                Image scaled = icon.getImage().getScaledInstance(40, 56, Image.SCALE_SMOOTH);
-                label.setIcon(new ImageIcon(scaled));
+            ImageIcon icon = value == null ? null : getScaledIcon(value.toString(), 40, 56);
+            if (icon != null) {
+                label.setIcon(icon);
+                label.setText("");
             } else {
+                label.setIcon(null);
                 label.setText("No IMG");
-                label.setFont(new Font("Segoe UI", Font.PLAIN, 10));
                 label.setForeground(MUTED);
             }
             return label;

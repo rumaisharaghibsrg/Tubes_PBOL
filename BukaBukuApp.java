@@ -26,36 +26,65 @@ public class BukaBukuApp {
     static final Color TEXT_MUTED = new Color(107, 114, 128);
 
     // State & Komponen Global
+    static JFrame mainFrame;
     static CardLayout cardLayout = new CardLayout();
     static JPanel cardPanel = new JPanel(cardLayout);
-    static String activeMenu = "Katalog";
+    static String activeMenu = "Login";
     
     static List<Book> wishlistData = new ArrayList<>();
     static List<CartItem> cartData = new ArrayList<>();
     static List<Order> orderHistory = new ArrayList<>();
-    static Book[] allBooks;
+    static Book[] allBooks = new Book[0];
     static Database.UserAccount currentUser;
 
-    static JLabel navKatalog, navWishlist, navKeranjang, navRiwayat, navLogin, navDaftar;
-    static JPanel katalogGridPanel, wishlistGridPanel, cartListPanel, riwayatListPanel;
-    static JLabel labelTotalHarga;
+    static JLabel navKatalog, navWishlist, navKeranjang, navRiwayat, navLogin, navDaftar, navSeparator;
+    static RoundedButton btnKembaliAdmin;
+    static JPanel katalogGridPanel, katalogEmptyPanel, wishlistGridPanel, cartListPanel, riwayatListPanel;
+    static JLabel katalogEmptyLabel;
+    static JLabel labelTotalHarga, labelTotalPesanan, labelMenungguDiproses, labelTotalPengeluaran;
+    private static final java.util.Map<String, ImageIcon> ICON_CACHE = new java.util.HashMap<>();
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             try {
                 Database.initialize();
                 initData();
-                createAndShowGUI();
+                createAndShowGUI("Login");
             } catch (SQLException ex) {
                 showDatabaseError(null, ex);
             }
         });
     }
 
+    static void openUserCatalog() {
+        openUserCatalog(null);
+    }
+
+    static void openUserCatalog(JFrame previousFrame) {
+        new SwingWorker<Void, Void>() {
+            protected Void doInBackground() throws Exception {
+                initData();
+                return null;
+            }
+            protected void done() {
+                try {
+                    get();
+                    createAndShowGUI("Katalog", previousFrame);
+                } catch (Exception ex) {
+                    showDatabaseError(previousFrame, ex);
+                }
+            }
+        }.execute();
+    }
+
+    static void showLoginFromAdmin(JFrame previousFrame) {
+        createAndShowGUI("Login", previousFrame);
+    }
+
     static void initData() throws SQLException {
         allBooks = Database.getBooks().toArray(new Book[0]);
         if (currentUser != null) {
-            orderHistory = Database.getOrders(currentUser.id);
+            orderHistory = Database.getOrders(currentUser.id, currentUser.fullName);
             wishlistData = Database.getWishlist(currentUser.id);
             cartData = Database.getCart(currentUser.id);
         } else {
@@ -66,75 +95,123 @@ public class BukaBukuApp {
     }
 
     static void createAndShowGUI() {
-        JFrame frame = new JFrame("BukaBuku - Toko Buku Online");
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(1240, 820);
-        frame.setLayout(new BorderLayout());
-        frame.getContentPane().setBackground(COLOR_CREAM);
+        createAndShowGUI(currentUser == null ? "Login" : "Katalog", null);
+    }
 
-        // 1. NAVBAR
-        JPanel navbar = new JPanel(new BorderLayout());
-        navbar.setBackground(COLOR_SAGE);
-        navbar.setBorder(new EmptyBorder(12, 35, 12, 35));
+    static void createAndShowGUI(String initialPage) {
+        createAndShowGUI(initialPage, null);
+    }
 
-        JPanel logoPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        logoPanel.setOpaque(false);
-        logoPanel.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        
-        JLabel logoLabel = loadIcon("assets/bukabuku.png", 40, 40);
-        if (logoLabel.getIcon() == null) {
-            logoLabel.setText("📖");
-            logoLabel.setFont(new Font("Segoe UI", Font.PLAIN, 28));
+    static void createAndShowGUI(String initialPage, JFrame previousFrame) {
+        Runnable buildAndShow = () -> {
+            JFrame oldMainFrame = mainFrame;
+            cardLayout = new CardLayout();
+            cardPanel = new JPanel(cardLayout);
+            cardPanel.setOpaque(true);
+            cardPanel.setBackground(BG_MAIN);
+            cardPanel.setDoubleBuffered(true);
+
+            JFrame frame = new JFrame("BukaBuku - Toko Buku Online");
+            mainFrame = frame;
+            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            frame.setSize(1240, 820);
+            frame.setBackground(COLOR_CREAM);
+
+            JPanel contentPane = new JPanel(new BorderLayout());
+            contentPane.setOpaque(true);
+            contentPane.setBackground(COLOR_CREAM);
+            frame.setContentPane(contentPane);
+
+            // 1. NAVBAR
+            JPanel navbar = new JPanel(new BorderLayout());
+            navbar.setOpaque(true);
+            navbar.setBackground(COLOR_SAGE);
+            navbar.setBorder(new EmptyBorder(12, 35, 12, 35));
+
+            JPanel logoPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+            logoPanel.setOpaque(false);
+            logoPanel.setCursor(new Cursor(Cursor.HAND_CURSOR));
+
+            JLabel logoLabel = loadIcon("assets/bukabuku.png", 40, 40);
+            if (logoLabel.getIcon() == null) {
+                logoLabel.setText("📖");
+                logoLabel.setFont(new Font("Segoe UI", Font.PLAIN, 28));
+            }
+            JLabel titleLabel = new JLabel("BukaBuku");
+            titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 26));
+            titleLabel.setForeground(TEXT_DARK);
+
+            logoPanel.add(logoLabel);
+            logoPanel.add(titleLabel);
+            navbar.add(logoPanel, BorderLayout.WEST);
+
+            logoPanel.addMouseListener(new MouseAdapter() {
+                public void mouseClicked(MouseEvent e) {
+                    navigateTo(currentUser == null ? "Login" : "Katalog", frame);
+                }
+            });
+
+            JPanel menuPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 18, 5));
+            menuPanel.setOpaque(false);
+
+            navKatalog = createMenuLabel("Katalog", frame);
+            navWishlist = createMenuLabel("Wishlist", frame);
+            navKeranjang = createMenuLabel("Keranjang", frame);
+            navRiwayat = createMenuLabel("Riwayat", frame);
+            navLogin = createMenuLabel("Login", frame);
+            navDaftar = createMenuLabel("Daftar", frame);
+            btnKembaliAdmin = new RoundedButton("Kembali ke Admin", COLOR_DARK_GREEN, Color.WHITE);
+            btnKembaliAdmin.setFont(new Font("Segoe UI", Font.BOLD, 12));
+            btnKembaliAdmin.setBorder(new EmptyBorder(7, 14, 7, 14));
+            btnKembaliAdmin.addActionListener(e -> {
+                if (currentUser != null && "Admin".equalsIgnoreCase(currentUser.role)) {
+                    mainFrame = null;
+                    AdminDashboardApp.openFromFrame(frame);
+                }
+            });
+
+            menuPanel.add(navKatalog);
+            menuPanel.add(navWishlist);
+            menuPanel.add(navKeranjang);
+            menuPanel.add(navRiwayat);
+
+            navSeparator = new JLabel(" | ");
+            navSeparator.setForeground(COLOR_DARK_GREEN);
+            menuPanel.add(navSeparator);
+
+            menuPanel.add(navLogin);
+            menuPanel.add(navDaftar);
+            menuPanel.add(btnKembaliAdmin);
+            navbar.add(menuPanel, BorderLayout.EAST);
+
+            // 2. SETUP CARD LAYOUT
+            cardPanel.add(createKatalogPanel(frame), "Katalog");
+            cardPanel.add(createWishlistPanel(frame), "Wishlist");
+            cardPanel.add(createKeranjangPanel(frame), "Keranjang");
+            cardPanel.add(createRiwayatPanel(frame), "Riwayat");
+            cardPanel.add(createLoginPanel(frame), "Login");
+            cardPanel.add(createRegisterPanel(frame), "Daftar");
+
+            contentPane.add(navbar, BorderLayout.NORTH);
+            contentPane.add(cardPanel, BorderLayout.CENTER);
+
+            frame.setLocationRelativeTo(null);
+            navigateTo(initialPage, frame);
+            frame.setVisible(true);
+
+            if (oldMainFrame != null && oldMainFrame != previousFrame) {
+                oldMainFrame.dispose();
+            }
+            if (previousFrame != null) {
+                previousFrame.dispose();
+            }
+        };
+
+        if (SwingUtilities.isEventDispatchThread()) {
+            buildAndShow.run();
+        } else {
+            SwingUtilities.invokeLater(buildAndShow);
         }
-        JLabel titleLabel = new JLabel("BukaBuku");
-        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 26));
-        titleLabel.setForeground(TEXT_DARK);
-        
-        logoPanel.add(logoLabel);
-        logoPanel.add(titleLabel);
-        navbar.add(logoPanel, BorderLayout.WEST);
-
-        logoPanel.addMouseListener(new MouseAdapter() {
-            public void mouseClicked(MouseEvent e) { navigateTo("Katalog", frame); }
-        });
-
-        JPanel menuPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 18, 5));
-        menuPanel.setOpaque(false);
-        
-        navKatalog = createMenuLabel("Katalog", frame);
-        navWishlist = createMenuLabel("Wishlist", frame);
-        navKeranjang = createMenuLabel("Keranjang", frame);
-        navRiwayat = createMenuLabel("Riwayat", frame);
-        navLogin = createMenuLabel("Login", frame);
-        navDaftar = createMenuLabel("Daftar", frame);
-        
-        menuPanel.add(navKatalog);
-        menuPanel.add(navWishlist);
-        menuPanel.add(navKeranjang);
-        menuPanel.add(navRiwayat);
-        
-        JLabel separator = new JLabel(" | ");
-        separator.setForeground(COLOR_DARK_GREEN);
-        menuPanel.add(separator);
-        
-        menuPanel.add(navLogin);
-        menuPanel.add(navDaftar);
-        navbar.add(menuPanel, BorderLayout.EAST);
-
-        // 2. SETUP CARD LAYOUT
-        cardPanel.add(createKatalogPanel(frame), "Katalog");
-        cardPanel.add(createWishlistPanel(frame), "Wishlist");
-        cardPanel.add(createKeranjangPanel(frame), "Keranjang");
-        cardPanel.add(createRiwayatPanel(frame), "Riwayat");
-        cardPanel.add(createLoginPanel(frame), "Login");
-        cardPanel.add(createRegisterPanel(frame), "Daftar");
-
-        frame.add(navbar, BorderLayout.NORTH);
-        frame.add(cardPanel, BorderLayout.CENTER);
-        
-        frame.setLocationRelativeTo(null);
-        updateNavbar(); 
-        frame.setVisible(true);
     }
 
     // ================== HELPER FOOTER MINIMALIS ==================
@@ -152,6 +229,9 @@ public class BukaBukuApp {
 
     // ================== LOGIKA NAVIGASI & UPDATE ==================
     static void navigateTo(String page, JFrame frame) {
+        if (currentUser == null && !"Login".equals(page) && !"Daftar".equals(page)) {
+            page = "Login";
+        }
         activeMenu = page;
         if ("Katalog".equals(page)) {
             new SwingWorker<List<Book>, Void>() {
@@ -171,7 +251,7 @@ public class BukaBukuApp {
             if (currentUser != null) {
                 new SwingWorker<List<Order>, Void>() {
                     protected List<Order> doInBackground() throws Exception {
-                        return Database.getOrders(currentUser.id);
+                        return Database.getOrders(currentUser.id, currentUser.fullName);
                     }
                     protected void done() {
                         try {
@@ -247,6 +327,21 @@ public class BukaBukuApp {
             navDaftar.setText("Daftar");
         }
 
+        boolean loggedIn = currentUser != null;
+        boolean isAdmin = loggedIn && "Admin".equalsIgnoreCase(currentUser.role);
+        navKatalog.setVisible(loggedIn);
+        navWishlist.setVisible(loggedIn);
+        navKeranjang.setVisible(loggedIn);
+        navRiwayat.setVisible(loggedIn);
+        if (navSeparator != null) navSeparator.setVisible(loggedIn);
+        if (btnKembaliAdmin != null) {
+            btnKembaliAdmin.setVisible(isAdmin);
+            if (btnKembaliAdmin.getParent() != null) {
+                btnKembaliAdmin.getParent().revalidate();
+                btnKembaliAdmin.getParent().repaint();
+            }
+        }
+
         if (activeMenu.equals("Katalog")) navKatalog.setForeground(COLOR_PINK_SOLID);
         else if (activeMenu.equals("Wishlist")) navWishlist.setForeground(COLOR_PINK_SOLID);
         else if (activeMenu.equals("Keranjang")) navKeranjang.setForeground(COLOR_PINK_SOLID);
@@ -259,6 +354,8 @@ public class BukaBukuApp {
         if (katalogGridPanel != null) {
             katalogGridPanel.removeAll();
             for (Book b : allBooks) katalogGridPanel.add(createBookCard(b, frame));
+            katalogGridPanel.setVisible(true);
+            if (katalogEmptyPanel != null) katalogEmptyPanel.setVisible(false);
             katalogGridPanel.revalidate(); katalogGridPanel.repaint();
         }
         if (wishlistGridPanel != null) {
@@ -297,6 +394,7 @@ public class BukaBukuApp {
             }
             riwayatListPanel.add(Box.createVerticalGlue());
             riwayatListPanel.revalidate(); riwayatListPanel.repaint();
+            updateRingkasanRiwayat();
         }
     }
 
@@ -319,11 +417,16 @@ public class BukaBukuApp {
         }
 
         if (!foundAny) {
-            JLabel notFoundLabel = new JLabel("Tidak ada buku yang cocok dengan '" + query + "'");
-            notFoundLabel.setFont(new Font("Segoe UI", Font.ITALIC, 15));
-            notFoundLabel.setForeground(TEXT_MUTED);
-            notFoundLabel.setBorder(new EmptyBorder(20, 0, 20, 0));
-            katalogGridPanel.add(notFoundLabel);
+            if (katalogEmptyPanel != null && katalogEmptyLabel != null) {
+                katalogEmptyLabel.setText("Tidak ada buku yang cocok dengan \"" + query.trim() + "\"");
+                katalogGridPanel.setVisible(false);
+                katalogEmptyPanel.setVisible(true);
+                katalogEmptyPanel.revalidate();
+                katalogEmptyPanel.repaint();
+            }
+        } else {
+            if (katalogEmptyPanel != null) katalogEmptyPanel.setVisible(false);
+            katalogGridPanel.setVisible(true);
         }
 
         katalogGridPanel.revalidate();
@@ -404,11 +507,99 @@ public class BukaBukuApp {
         }
     }
 
+    static String formatRupiah(long amount) {
+        return "Rp " + String.format("%,d", amount).replace(',', '.');
+    }
+
+    static boolean isPendingOrderStatus(String status) {
+        if (status == null) return false;
+        String s = status.trim();
+        return "Pending".equalsIgnoreCase(s) || "Diproses".equalsIgnoreCase(s);
+    }
+
+    static boolean isValidSpentOrderStatus(String status) {
+        if (status == null) return false;
+        String s = status.trim();
+        return "Selesai".equalsIgnoreCase(s) || "Dikirim".equalsIgnoreCase(s) || "Diproses".equalsIgnoreCase(s);
+    }
+
+    static void updateRingkasanRiwayat() {
+        int totalPesanan = orderHistory.size();
+        int menungguCount = 0;
+        long totalSpent = 0;
+        for (Order o : orderHistory) {
+            if (isPendingOrderStatus(o.status)) menungguCount++;
+            if (isValidSpentOrderStatus(o.status)) totalSpent += o.total;
+        }
+        if (labelTotalPesanan != null) labelTotalPesanan.setText(String.valueOf(totalPesanan));
+        if (labelMenungguDiproses != null) labelMenungguDiproses.setText(String.valueOf(menungguCount));
+        if (labelTotalPengeluaran != null) labelTotalPengeluaran.setText(formatRupiah(totalSpent));
+    }
+
+    static JPanel createSummaryRow(String labelText, JLabel valueLabel) {
+        JPanel row = new JPanel(new BorderLayout(10, 0));
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        JLabel lbl = new JLabel(labelText);
+        lbl.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        lbl.setForeground(TEXT_MUTED);
+        valueLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+        row.add(lbl, BorderLayout.WEST);
+        row.add(valueLabel, BorderLayout.EAST);
+        return row;
+    }
+
+    static JPanel createDivider() {
+        JPanel divider = new JPanel();
+        divider.setBackground(new Color(228, 222, 215));
+        divider.setPreferredSize(new Dimension(0, 1));
+        divider.setMinimumSize(new Dimension(0, 1));
+        divider.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
+        divider.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return divider;
+    }
+
+    static JPanel createStatusBadge(String rawStatus) {
+        String status = (rawStatus == null || rawStatus.trim().isEmpty()) ? "Pending" : rawStatus.trim();
+        Color bg;
+        Color fg;
+        if ("Selesai".equalsIgnoreCase(status)) {
+            bg = new Color(220, 252, 231);
+            fg = new Color(22, 101, 52);
+        } else if ("Dikirim".equalsIgnoreCase(status)) {
+            bg = new Color(209, 250, 229);
+            fg = new Color(6, 95, 70);
+        } else if ("Pending".equalsIgnoreCase(status) || "Diproses".equalsIgnoreCase(status)) {
+            bg = new Color(254, 243, 199);
+            fg = new Color(146, 64, 14);
+        } else if ("Dibatalkan".equalsIgnoreCase(status)) {
+            bg = new Color(254, 226, 226);
+            fg = new Color(153, 27, 27);
+        } else {
+            bg = new Color(243, 244, 246);
+            fg = TEXT_DARK;
+        }
+
+        RoundedPanel badge = new RoundedPanel(14, bg);
+        badge.setLayout(new GridBagLayout());
+        badge.setBorder(new EmptyBorder(5, 14, 5, 14));
+        JLabel lblStatus = new JLabel(status);
+        lblStatus.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        lblStatus.setForeground(fg);
+        badge.add(lblStatus);
+
+        JPanel badgeWrapper = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        badgeWrapper.setOpaque(false);
+        badgeWrapper.add(badge);
+        return badgeWrapper;
+    }
+
     // ================== HALAMAN RIWAYAT (DIPERBAIKI) ==================
     static JScrollPane createRiwayatPanel(JFrame frame) {
         JPanel container = new JPanel(new BorderLayout(25, 0));
         container.setBackground(BG_MAIN);
-        container.setBorder(new EmptyBorder(25, 40, 0, 40));
+        container.setBorder(new EmptyBorder(25, 40, 25, 40));
 
         // LEFT PANEL - Daftar Pesanan
         JPanel leftPanel = new JPanel();
@@ -426,84 +617,64 @@ public class BukaBukuApp {
         riwayatListPanel.setLayout(new BoxLayout(riwayatListPanel, BoxLayout.Y_AXIS));
         riwayatListPanel.setOpaque(false);
         riwayatListPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        
+
         leftPanel.add(riwayatListPanel);
         leftPanel.add(Box.createVerticalGlue());
 
-        // RIGHT PANEL - Ringkasan (BARU!)
+        // RIGHT PANEL - Ringkasan
         RoundedPanel summaryPanel = new RoundedPanel(18, CARD_BG);
         summaryPanel.setLayout(new BoxLayout(summaryPanel, BoxLayout.Y_AXIS));
         summaryPanel.setBorder(new EmptyBorder(25, 25, 25, 25));
-        summaryPanel.setPreferredSize(new Dimension(320, 400));
-        
+        summaryPanel.setPreferredSize(new Dimension(320, 325));
+
         JLabel sumTitle = new JLabel("Ringkasan Belanja");
         sumTitle.setFont(new Font("Segoe UI", Font.BOLD, 18));
         sumTitle.setForeground(TEXT_DARK);
-        sumTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
-        
-        summaryPanel.add(sumTitle);
-        summaryPanel.add(Box.createRigidArea(new Dimension(0, 25)));
-        
-        // Total Pesanan
-        JPanel row1 = new JPanel(new BorderLayout());
-        row1.setOpaque(false);
-        JLabel lblTotalOrder = new JLabel("Total Pesanan");
-        lblTotalOrder.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        lblTotalOrder.setForeground(TEXT_MUTED);
-        JLabel valTotalOrder = new JLabel(String.valueOf(orderHistory.size()));
-        valTotalOrder.setFont(new Font("Segoe UI", Font.BOLD, 20));
-        valTotalOrder.setForeground(COLOR_DARK_GREEN);
-        row1.add(lblTotalOrder, BorderLayout.WEST);
-        row1.add(valTotalOrder, BorderLayout.EAST);
-        summaryPanel.add(row1);
-        summaryPanel.add(Box.createRigidArea(new Dimension(0, 15)));
-        
-        // Pesanan Berhasil
-        JPanel row2 = new JPanel(new BorderLayout());
-        row2.setOpaque(false);
-        JLabel lblSuccess = new JLabel("Menunggu Diproses");
-        lblSuccess.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        lblSuccess.setForeground(TEXT_MUTED);
-        int pendingCount = 0;
-        for (Order o : orderHistory) if ("Pending".equals(o.status)) pendingCount++;
-        JLabel valSuccess = new JLabel(String.valueOf(pendingCount));
-        valSuccess.setFont(new Font("Segoe UI", Font.BOLD, 20));
-        valSuccess.setForeground(new Color(16, 185, 129));
-        row2.add(lblSuccess, BorderLayout.WEST);
-        row2.add(valSuccess, BorderLayout.EAST);
-        summaryPanel.add(row2);
-        summaryPanel.add(Box.createRigidArea(new Dimension(0, 15)));
-        
-        // Total Pengeluaran
-        long totalSpent = 0;
-        for(Order o : orderHistory) totalSpent += o.total;
-        
-        JPanel row3 = new JPanel(new BorderLayout());
-        row3.setOpaque(false);
-        JLabel lblSpent = new JLabel("Total Pengeluaran");
-        lblSpent.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        lblSpent.setForeground(TEXT_MUTED);
-        JLabel valSpent = new JLabel("Rp " + String.format("%,d", totalSpent).replace(',', '.'));
-        valSpent.setFont(new Font("Segoe UI", Font.BOLD, 20));
-        valSpent.setForeground(COLOR_PINK_SOLID);
-        row3.add(lblSpent, BorderLayout.WEST);
-        row3.add(valSpent, BorderLayout.EAST);
-        summaryPanel.add(row3);
-        summaryPanel.add(Box.createVerticalGlue());
-        
-        // Info Card
+        sumTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        labelTotalPesanan = new JLabel("0");
+        labelTotalPesanan.setFont(new Font("Segoe UI", Font.BOLD, 20));
+        labelTotalPesanan.setForeground(COLOR_DARK_GREEN);
+
+        labelMenungguDiproses = new JLabel("0");
+        labelMenungguDiproses.setFont(new Font("Segoe UI", Font.BOLD, 20));
+        labelMenungguDiproses.setForeground(new Color(180, 83, 9));
+
+        labelTotalPengeluaran = new JLabel("Rp 0");
+        labelTotalPengeluaran.setFont(new Font("Segoe UI", Font.BOLD, 20));
+        labelTotalPengeluaran.setForeground(COLOR_PINK_SOLID);
+
         RoundedPanel infoCard = new RoundedPanel(12, COLOR_PINK_SOFT);
-        infoCard.setLayout(new FlowLayout(FlowLayout.CENTER, 10, 10));
-        infoCard.setMaximumSize(new Dimension(280, 80));
-        JLabel infoText = new JLabel("<html><div style='text-align: center;'>Terima kasih telah berbelanja di BukaBuku!</div></html>");
+        infoCard.setLayout(new BorderLayout());
+        infoCard.setBorder(new EmptyBorder(12, 14, 12, 14));
+        infoCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        infoCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
+        JLabel infoText = new JLabel("<html><div style='text-align: center;'>Terima kasih telah berbelanja di BukaBuku!</div></html>", SwingConstants.CENTER);
         infoText.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         infoText.setForeground(TEXT_DARK);
-        infoCard.add(infoText);
-        summaryPanel.add(Box.createRigidArea(new Dimension(0, 20)));
+        infoCard.add(infoText, BorderLayout.CENTER);
+
+        summaryPanel.add(sumTitle);
+        summaryPanel.add(Box.createRigidArea(new Dimension(0, 18)));
+        summaryPanel.add(createDivider());
+        summaryPanel.add(Box.createRigidArea(new Dimension(0, 16)));
+        summaryPanel.add(createSummaryRow("Total Pesanan", labelTotalPesanan));
+        summaryPanel.add(Box.createRigidArea(new Dimension(0, 14)));
+        summaryPanel.add(createSummaryRow("Menunggu Diproses", labelMenungguDiproses));
+        summaryPanel.add(Box.createRigidArea(new Dimension(0, 14)));
+        summaryPanel.add(createSummaryRow("Total Pengeluaran", labelTotalPengeluaran));
+        summaryPanel.add(Box.createVerticalGlue());
+        summaryPanel.add(Box.createRigidArea(new Dimension(0, 16)));
         summaryPanel.add(infoCard);
 
+        JPanel rightWrapper = new JPanel(new BorderLayout());
+        rightWrapper.setOpaque(false);
+        rightWrapper.add(summaryPanel, BorderLayout.NORTH);
+
+        updateRingkasanRiwayat();
+
         container.add(leftPanel, BorderLayout.CENTER);
-        container.add(summaryPanel, BorderLayout.EAST);
+        container.add(rightWrapper, BorderLayout.EAST);
 
         JPanel wrapperContent = new JPanel(new BorderLayout());
         wrapperContent.setBackground(BG_MAIN);
@@ -519,69 +690,69 @@ public class BukaBukuApp {
     static JPanel createOrderCard(Order order) {
         RoundedPanel card = new RoundedPanel(18, CARD_BG);
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBorder(new EmptyBorder(18, 22, 18, 22));
+        card.setBorder(new EmptyBorder(20, 24, 20, 24));
         card.setMaximumSize(new Dimension(1000, Integer.MAX_VALUE));
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JPanel header = new JPanel(new BorderLayout());
+        JPanel header = new JPanel(new BorderLayout(16, 0));
         header.setOpaque(false);
+        header.setAlignmentX(Component.LEFT_ALIGNMENT);
+        header.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
 
         JPanel leftHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         leftHeader.setOpaque(false);
-        
+
         RoundedPanel iconReceipt = new RoundedPanel(10, COLOR_PINK_SOFT, COLOR_PINK_SOLID);
-        iconReceipt.setLayout(new FlowLayout(FlowLayout.CENTER, 8, 4));
+        iconReceipt.setLayout(new GridBagLayout());
+        iconReceipt.setBorder(new EmptyBorder(6, 10, 6, 10));
         JLabel lblIcon = new JLabel("INV");
         lblIcon.setFont(new Font("Segoe UI", Font.BOLD, 12));
         lblIcon.setForeground(COLOR_PINK_SOLID);
         iconReceipt.add(lblIcon);
-        
+
         JPanel textHeader = new JPanel();
         textHeader.setLayout(new BoxLayout(textHeader, BoxLayout.Y_AXIS));
         textHeader.setOpaque(false);
-        
+
         JLabel lblOrder = new JLabel("Pesanan " + order.id);
         lblOrder.setFont(new Font("Segoe UI", Font.BOLD, 15));
         lblOrder.setForeground(TEXT_DARK);
-        
+
         JLabel lblDate = new JLabel(order.date);
         lblDate.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         lblDate.setForeground(TEXT_MUTED);
-        
+
         textHeader.add(lblOrder);
+        textHeader.add(Box.createRigidArea(new Dimension(0, 2)));
         textHeader.add(lblDate);
         leftHeader.add(iconReceipt);
         leftHeader.add(textHeader);
 
-        RoundedPanel badge = new RoundedPanel(12, new Color(209, 250, 229)); 
-        badge.setLayout(new FlowLayout(FlowLayout.CENTER, 12, 4));
-        JLabel lblStatus = new JLabel(order.status);
-        lblStatus.setFont(new Font("Segoe UI", Font.BOLD, 11));
-        lblStatus.setForeground(new Color(16, 185, 129)); 
-        badge.add(lblStatus);
-
         header.add(leftHeader, BorderLayout.WEST);
-        header.add(badge, BorderLayout.EAST);
+        header.add(createStatusBadge(order.status), BorderLayout.EAST);
 
         card.add(header);
-        card.add(Box.createRigidArea(new Dimension(0, 12)));
-        
-        JSeparator sep1 = new JSeparator();
-        sep1.setForeground(new Color(230, 230, 230));
-        card.add(sep1);
-        card.add(Box.createRigidArea(new Dimension(0, 12)));
+        card.add(Box.createRigidArea(new Dimension(0, 14)));
+        card.add(createDivider());
+        card.add(Box.createRigidArea(new Dimension(0, 14)));
 
-        for (CartItem item : order.items) {
-            JPanel itemPanel = new JPanel(new BorderLayout());
+        for (int i = 0; i < order.items.size(); i++) {
+            CartItem item = order.items.get(i);
+            JPanel itemPanel = new JPanel(new BorderLayout(16, 0));
             itemPanel.setOpaque(false);
+            itemPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            itemPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 74));
 
-            JPanel leftItem = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
-            leftItem.setOpaque(false);
-            
-            JLabel imgLabel = loadIcon(item.book.imagePath, 45, 65);
-            if(imgLabel.getIcon() == null) {
-                imgLabel.setText("Foto");
-                imgLabel.setPreferredSize(new Dimension(45, 65));
+            JLabel imgLabel = loadIcon(item.book.imagePath, 48, 68);
+            imgLabel.setPreferredSize(new Dimension(48, 68));
+            imgLabel.setMinimumSize(new Dimension(48, 68));
+            imgLabel.setHorizontalAlignment(SwingConstants.CENTER);
+            imgLabel.setVerticalAlignment(SwingConstants.CENTER);
+            imgLabel.setBorder(BorderFactory.createLineBorder(new Color(230, 224, 218), 1));
+            if (imgLabel.getIcon() == null) {
+                imgLabel.setText("Buku");
+                imgLabel.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+                imgLabel.setForeground(TEXT_MUTED);
                 imgLabel.setOpaque(true);
                 imgLabel.setBackground(Color.WHITE);
             }
@@ -589,61 +760,82 @@ public class BukaBukuApp {
             JPanel textItem = new JPanel();
             textItem.setLayout(new BoxLayout(textItem, BoxLayout.Y_AXIS));
             textItem.setOpaque(false);
-            
+
             JLabel title = new JLabel(item.book.title);
             title.setFont(new Font("Segoe UI", Font.BOLD, 14));
             title.setForeground(TEXT_DARK);
-            
-            JLabel qtyPrice = new JLabel(item.qty + " x Rp " + String.format("%,d", item.book.price).replace(',', '.'));
+            title.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            JLabel qtyPrice = new JLabel("x " + item.qty + "  •  " + formatRupiah(item.book.price));
             qtyPrice.setFont(new Font("Segoe UI", Font.PLAIN, 12));
             qtyPrice.setForeground(TEXT_MUTED);
-            
+            qtyPrice.setAlignmentX(Component.LEFT_ALIGNMENT);
+
             textItem.add(title);
-            textItem.add(Box.createRigidArea(new Dimension(0, 3)));
+            textItem.add(Box.createRigidArea(new Dimension(0, 4)));
             textItem.add(qtyPrice);
 
-            leftItem.add(imgLabel);
-            leftItem.add(textItem);
+            JPanel centerHolder = new JPanel(new GridBagLayout());
+            centerHolder.setOpaque(false);
+            GridBagConstraints gbc = new GridBagConstraints();
+            gbc.gridx = 0;
+            gbc.gridy = 0;
+            gbc.weightx = 1.0;
+            gbc.fill = GridBagConstraints.HORIZONTAL;
+            gbc.anchor = GridBagConstraints.WEST;
+            centerHolder.add(textItem, gbc);
 
-            JLabel itemSubtotal = new JLabel("Rp " + String.format("%,d", item.book.price * item.qty).replace(',', '.'));
+            JLabel itemSubtotal = new JLabel(formatRupiah((long) item.book.price * item.qty), SwingConstants.RIGHT);
             itemSubtotal.setFont(new Font("Segoe UI", Font.BOLD, 14));
             itemSubtotal.setForeground(TEXT_DARK);
+            itemSubtotal.setVerticalAlignment(SwingConstants.CENTER);
 
-            itemPanel.add(leftItem, BorderLayout.WEST);
+            itemPanel.add(imgLabel, BorderLayout.WEST);
+            itemPanel.add(centerHolder, BorderLayout.CENTER);
             itemPanel.add(itemSubtotal, BorderLayout.EAST);
 
             card.add(itemPanel);
-            card.add(Box.createRigidArea(new Dimension(0, 10)));
+            if (i < order.items.size() - 1) {
+                card.add(Box.createRigidArea(new Dimension(0, 12)));
+            }
         }
 
-        JSeparator sep2 = new JSeparator();
-        sep2.setForeground(new Color(230, 230, 230));
-        card.add(sep2);
-        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(Box.createRigidArea(new Dimension(0, 14)));
+        card.add(createDivider());
+        card.add(Box.createRigidArea(new Dimension(0, 14)));
 
-        JPanel rightAlignPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        rightAlignPanel.setOpaque(false);
-        
+        JPanel footerRow = new JPanel(new BorderLayout(16, 0));
+        footerRow.setOpaque(false);
+        footerRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        footerRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+
+        JLabel itemCountInfo = new JLabel(order.items.size() + " produk");
+        itemCountInfo.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        itemCountInfo.setForeground(TEXT_MUTED);
+        itemCountInfo.setVerticalAlignment(SwingConstants.BOTTOM);
+
         JPanel innerRight = new JPanel();
         innerRight.setLayout(new BoxLayout(innerRight, BoxLayout.Y_AXIS));
         innerRight.setOpaque(false);
-        
+
         JLabel lblTotalText = new JLabel("TOTAL PEMBAYARAN");
         lblTotalText.setFont(new Font("Segoe UI", Font.BOLD, 11));
         lblTotalText.setForeground(TEXT_MUTED);
         lblTotalText.setAlignmentX(Component.RIGHT_ALIGNMENT);
 
-        JLabel lblTotalSum = new JLabel("Rp " + String.format("%,d", order.total).replace(',', '.'));
+        JLabel lblTotalSum = new JLabel(formatRupiah(order.total));
         lblTotalSum.setFont(new Font("Segoe UI", Font.BOLD, 20));
         lblTotalSum.setForeground(COLOR_PINK_SOLID);
         lblTotalSum.setAlignmentX(Component.RIGHT_ALIGNMENT);
 
         innerRight.add(lblTotalText);
+        innerRight.add(Box.createRigidArea(new Dimension(0, 2)));
         innerRight.add(lblTotalSum);
-        rightAlignPanel.add(innerRight);
 
-        card.add(rightAlignPanel);
+        footerRow.add(itemCountInfo, BorderLayout.WEST);
+        footerRow.add(innerRight, BorderLayout.EAST);
 
+        card.add(footerRow);
         return card;
     }
 
@@ -966,11 +1158,25 @@ public class BukaBukuApp {
         katalogGridPanel.setBorder(new EmptyBorder(10, 35, 30, 35));
         for (Book b : allBooks) katalogGridPanel.add(createBookCard(b, frame));
 
+        katalogEmptyPanel = new JPanel(new GridBagLayout());
+        katalogEmptyPanel.setOpaque(false);
+        katalogEmptyPanel.setBorder(new EmptyBorder(35, 35, 35, 35));
+        katalogEmptyPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 140));
+        katalogEmptyPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        katalogEmptyPanel.setVisible(false);
+
+        katalogEmptyLabel = new JLabel("", SwingConstants.CENTER);
+        katalogEmptyLabel.setFont(new Font("Segoe UI", Font.ITALIC, 15));
+        katalogEmptyLabel.setForeground(TEXT_MUTED);
+        katalogEmptyPanel.add(katalogEmptyLabel);
+
         JPanel container = new JPanel();
         container.setLayout(new BoxLayout(container, BoxLayout.Y_AXIS));
         container.setBackground(BG_MAIN);
         container.add(heroPanel);
+        container.add(katalogEmptyPanel);
         container.add(katalogGridPanel);
+        container.add(Box.createVerticalGlue());
 
         JPanel wrapperContent = new JPanel(new BorderLayout());
         wrapperContent.setBackground(BG_MAIN);
@@ -1107,11 +1313,11 @@ public class BukaBukuApp {
         });
 
         priceHeartPanel.add(priceLabel, BorderLayout.WEST);
+        priceHeartPanel.add(heartLabel, BorderLayout.EAST);
+
         JLabel stockLabel = new JLabel("Stok: " + book.stock);
         stockLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
         stockLabel.setForeground(TEXT_MUTED);
-        priceHeartPanel.add(stockLabel, BorderLayout.CENTER);
-        priceHeartPanel.add(heartLabel, BorderLayout.EAST);
 
         catLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -1120,6 +1326,7 @@ public class BukaBukuApp {
         readMoreLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         btnAdd.setAlignmentX(Component.LEFT_ALIGNMENT);
         priceHeartPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        stockLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         card.add(imageContainer);
         card.add(Box.createRigidArea(new Dimension(0, 12)));
@@ -1136,6 +1343,8 @@ public class BukaBukuApp {
         card.add(btnAdd);
         card.add(Box.createRigidArea(new Dimension(0, 8)));
         card.add(priceHeartPanel);
+        card.add(Box.createRigidArea(new Dimension(0, 3)));
+        card.add(stockLabel);
 
         return card;
     }
@@ -1190,6 +1399,12 @@ public class BukaBukuApp {
                         currentUser = user;
                         passField.setText("");
 
+                        if ("Admin".equalsIgnoreCase(user.role)) {
+                            mainFrame = null;
+                            AdminDashboardApp.openFromFrame(frame);
+                            return;
+                        }
+
                         new SwingWorker<Void, Void>() {
                             protected Void doInBackground() throws Exception {
                                 List<Book> dbWishlist = Database.getWishlist(user.id);
@@ -1215,7 +1430,7 @@ public class BukaBukuApp {
                                 }
                                 wishlistData = dbWishlist;
                                 cartData = dbCart;
-                                orderHistory = Database.getOrders(user.id);
+                                orderHistory = Database.getOrders(user.id, user.fullName);
                                 return null;
                             }
                             protected void done() {
@@ -1408,7 +1623,7 @@ public class BukaBukuApp {
                             wishlistData.clear();
                             cartData.clear();
                             showNotificationToast(frame, "Anda telah berhasil logout.");
-                            navigateTo("Katalog", frame);
+                            navigateTo("Login", frame);
                             updateNavbar();
                         }
                     } else {
@@ -1424,10 +1639,20 @@ public class BukaBukuApp {
 
     static JLabel loadIcon(String path, int width, int height) {
         JLabel label = new JLabel();
-        if (new File(path).exists()) {
-            ImageIcon icon = new ImageIcon(path);
-            Image img = icon.getImage().getScaledInstance(width, height, Image.SCALE_SMOOTH);
-            label.setIcon(new ImageIcon(img));
+        if (path != null && !path.trim().isEmpty()) {
+            String key = path + ":" + width + "x" + height;
+            ImageIcon cached = ICON_CACHE.get(key);
+            if (cached != null) {
+                label.setIcon(cached);
+                return label;
+            }
+            if (new File(path).exists()) {
+                ImageIcon icon = new ImageIcon(path);
+                Image img = icon.getImage().getScaledInstance(width, height, Image.SCALE_SMOOTH);
+                ImageIcon scaled = new ImageIcon(img);
+                ICON_CACHE.put(key, scaled);
+                label.setIcon(scaled);
+            }
         }
         return label;
     }
@@ -1675,7 +1900,11 @@ class CheckoutDialog extends JDialog {
                         Order newOrder = get();
                         BukaBukuApp.orderHistory.add(0, newOrder);
                         BukaBukuApp.cartData.removeAll(selectedItems);
-                        for (CartItem item : selectedItems) item.book.stock -= item.qty;
+                        for (CartItem item : selectedItems) {
+                            item.book.stock -= item.qty;
+                            BukaBukuApp.wishlistData.remove(item.book);
+                        }
+                        BukaBukuApp.updateNavbar();
                         dispose();
                         BukaBukuApp.showNotificationToast(parent, "Pesanan tersimpan dan menunggu diproses.");
                         BukaBukuApp.navigateTo("Riwayat", parent);

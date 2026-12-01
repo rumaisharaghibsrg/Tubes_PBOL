@@ -22,10 +22,10 @@ final class Database {
 
     static Connection connect() throws SQLException {
         String url = setting("DB_URL",
-                "jdbc:mysql://localhost:3306/tubespbol?useSSL=false&allowPublicKeyRetrieval=true"
-                        + "&serverTimezone=UTC&connectTimeout=5000&socketTimeout=10000");
-        String user = setting("DB_USER", "umi");
-        String password = setting("DB_PASSWORD", "umihebat");
+                "jdbc:mysql://localhost:3306/tubespbol?createDatabaseIfNotExist=true&useSSL=false"
+                        + "&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=10000");
+        String user = setting("DB_USER", "root");
+        String password = setting("DB_PASSWORD", "");
         return DriverManager.getConnection(url, user, password);
     }
 
@@ -80,6 +80,34 @@ final class Database {
                     + "CONSTRAINT fk_cart_book FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE)");
         }
         seedBooks();
+        seedDefaultAdmin();
+    }
+
+    private static void seedDefaultAdmin() throws SQLException {
+        String checkSql = "SELECT COUNT(*) FROM users WHERE role = 'Admin' "
+                + "OR LOWER(username) = 'admin123' OR LOWER(email) = 'admin123'";
+        String insertSql = "INSERT INTO users (full_name, username, email, password_hash, role, status) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
+        try (Connection connection = connect(); Statement lock = connection.createStatement()) {
+            lock.execute("LOCK TABLES users WRITE");
+            try {
+                try (ResultSet rows = lock.executeQuery(checkSql)) {
+                    rows.next();
+                    if (rows.getLong(1) != 0) return;
+                }
+                try (PreparedStatement insert = connection.prepareStatement(insertSql)) {
+                    insert.setString(1, "Administrator");
+                    insert.setString(2, "Admin123");
+                    insert.setString(3, "Admin123");
+                    insert.setString(4, hashPassword("admin123"));
+                    insert.setString(5, "Admin");
+                    insert.setString(6, "Aktif");
+                    insert.executeUpdate();
+                }
+            } finally {
+                lock.execute("UNLOCK TABLES");
+            }
+        }
     }
 
     private static void seedBooks() throws SQLException {
@@ -357,11 +385,29 @@ final class Database {
     }
 
     static List<Order> getOrders(Integer userId) throws SQLException {
+        return getOrders(userId, null);
+    }
+
+    static List<Order> getOrders(Integer userId, String customerName) throws SQLException {
         List<Order> orders = new ArrayList<>();
+        String trimmedName = customerName == null ? "" : customerName.trim();
+        String whereClause;
+        if (userId == null) {
+            whereClause = trimmedName.isEmpty() ? "" : "WHERE LOWER(customer_name)=LOWER(?) ";
+        } else if (trimmedName.isEmpty()) {
+            whereClause = "WHERE user_id=? ";
+        } else {
+            whereClause = "WHERE (user_id=? OR (user_id IS NULL AND LOWER(customer_name)=LOWER(?))) ";
+        }
         String sql = "SELECT id, customer_name, created_at, total, status FROM orders "
-                + (userId == null ? "" : "WHERE user_id=? ") + "ORDER BY created_at DESC, id DESC";
+                + whereClause + "ORDER BY created_at DESC, id DESC";
         try (Connection connection = connect(); PreparedStatement query = connection.prepareStatement(sql)) {
-            if (userId != null) query.setInt(1, userId);
+            if (userId != null) {
+                query.setInt(1, userId);
+                if (!trimmedName.isEmpty()) query.setString(2, trimmedName);
+            } else if (!trimmedName.isEmpty()) {
+                query.setString(1, trimmedName);
+            }
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
                     int id = rows.getInt("id");
@@ -479,6 +525,12 @@ final class Database {
                             delCart.setInt(1, userId);
                             delCart.setInt(2, item.book.id);
                             delCart.executeUpdate();
+                        }
+                        try (PreparedStatement delWishlist = connection.prepareStatement(
+                                "DELETE FROM wishlist WHERE user_id=? AND book_id=?")) {
+                            delWishlist.setInt(1, userId);
+                            delWishlist.setInt(2, item.book.id);
+                            delWishlist.executeUpdate();
                         }
                     }
                 }

@@ -1,29 +1,24 @@
 # BukaBuku
 
-The customer and admin Swing applications share the MySQL database configured in `docker-compose.yml`.
+The customer and admin Swing applications share a local MySQL database (configured for Laragon / HeidiSQL).
 
 ## Run locally
 
-Requirements: Java 11 or newer, Maven, and Docker Desktop.
+Requirements: Java 11 or newer, Maven, and Laragon (MySQL).
 
-1. Start MySQL:
+1. Start MySQL in Laragon (default port `3306`, user `root`, empty password).
+
+2. Compile and start the application (single Login entry point):
 
    ```powershell
-   docker compose up -d --wait
+   javac -encoding UTF-8 -cp ".;mysql-connector-j-8.4.0.jar" Database.java BukaBukuApp.java AdminDashboardApp.java
+   java -cp ".;mysql-connector-j-8.4.0.jar" BukaBukuApp
    ```
 
-2. Start the customer application:
+   Or with Maven:
 
    ```powershell
    mvn compile exec:java -Dexec.mainClass=BukaBukuApp
    ```
 
-3. In a separate terminal, start the admin dashboard:
-
-   ```powershell
-   mvn compile exec:java -Dexec.mainClass=AdminDashboardApp
-   ```
-
-The applications create the database tables and seed the catalog on first startup. Customer accounts are created from the registration screen. New database settings can be supplied with `DB_URL`, `DB_USER`, and `DB_PASSWORD`; defaults match the local Compose service.
-
-Stop MySQL with `docker compose down`. The `mysql_data` volume preserves catalog changes, accounts, and orders.
+On first startup, the application automatically creates the `tubespbol` database (via `createDatabaseIfNotExist=true`), creates all required tables, seeds the initial book catalog, and creates a default admin account (`Admin123` / `admin123`) if no admin exists yet. Customer accounts are created from the registration screen with role `Pelanggan`. Custom database settings can be supplied with `DB_URL`, `DB_USER`, and `DB_PASSWORD`; defaults match Laragon's local MySQL configuration.
