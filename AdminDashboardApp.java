@@ -35,6 +35,18 @@ public class AdminDashboardApp {
         return "Rp " + NumberFormat.getInstance(Locale.forLanguageTag("id-ID")).format(value);
     }
 
+    static boolean isOrderLocked(String status) {
+        return "Selesai".equalsIgnoreCase(status) || "Dibatalkan".equalsIgnoreCase(status);
+    }
+
+    static void refreshBookPanelIfPresent() {
+        for (Component component : content.getComponents()) {
+            if (component instanceof BookPanel) {
+                ((BookPanel) component).loadData();
+            }
+        }
+    }
+
     static ImageIcon getScaledIcon(String path, int width, int height) {
         if (path == null || path.trim().isEmpty()) return null;
         String key = path + ":" + width + "x" + height;
@@ -147,7 +159,7 @@ public class AdminDashboardApp {
     static JButton smallActionButton(String text, Color background) {
         AdminRoundedButton btn = new AdminRoundedButton(text, background, WHITE);
         btn.setFont(new Font("Segoe UI", Font.BOLD, 12));
-        btn.setPreferredSize(new Dimension(68, 30));
+        btn.setPreferredSize(new Dimension(Math.max(68, text.length() * 7 + 22), 30));
         return btn;
     }
 
@@ -314,6 +326,9 @@ public class AdminDashboardApp {
         root.add(btnWrap, BorderLayout.SOUTH);
 
         dialog.setContentPane(root);
+        dialog.pack();
+        dialog.setSize(new Dimension(420, Math.max(dialog.getPreferredSize().height, 210)));
+        dialog.setLocationRelativeTo(frame);
         dialog.setVisible(true);
     }
 
@@ -673,7 +688,7 @@ public class AdminDashboardApp {
                     description.setText(currentBooks.get(row).description);
                 }
             } else {
-                image.setText("assets/");
+                image.setText("");
             }
 
             JButton browse = button("Pilih Foto", SAGE_GREEN);
@@ -716,8 +731,12 @@ public class AdminDashboardApp {
                     if (p > Integer.MAX_VALUE) throw new IllegalArgumentException("Harga terlalu besar.");
 
                     int id = editing ? idFromLabel(model.getValueAt(row, 1).toString(), "BK-") : 0;
+                    String imagePath = image.getText().trim();
+                    if ("assets/".equalsIgnoreCase(imagePath) || "assets\\".equalsIgnoreCase(imagePath)) {
+                        imagePath = "";
+                    }
                     Book book = new Book(id, title.getText().trim(), author.getText().trim(),
-                            category.getSelectedItem().toString(), (int) p, image.getText().trim(),
+                            category.getSelectedItem().toString(), (int) p, imagePath,
                             description.getText().trim(), s);
 
                     new SwingWorker<Void, Void>() {
@@ -752,23 +771,41 @@ public class AdminDashboardApp {
 
         void deleteBook(int row) {
             String bookTitle = model.getValueAt(row, 2).toString();
-            if (showConfirm("Apakah kamu yakin ingin menghapus buku <b>\"" + bookTitle + "\"</b> dari katalog?")) {
-                int id = idFromLabel(model.getValueAt(row, 1).toString(), "BK-");
-                new SwingWorker<Void, Void>() {
-                    protected Void doInBackground() throws Exception {
-                        Database.deleteBook(id);
-                        return null;
-                    }
-                    protected void done() {
-                        try {
-                            get();
-                            loadData();
-                        } catch (Exception ex) {
-                            showMessage("Gagal menghapus buku: " + ex.getMessage());
+            int id = idFromLabel(model.getValueAt(row, 1).toString(), "BK-");
+            new SwingWorker<Boolean, Void>() {
+                protected Boolean doInBackground() throws Exception {
+                    return Database.hasActiveOrdersForBook(id);
+                }
+                protected void done() {
+                    try {
+                        if (get()) {
+                            showMessage("Buku <b>\"" + bookTitle + "\"</b> tidak dapat dihapus selama masih ada "
+                                    + "pesanan yang belum Selesai atau Dibatalkan.");
+                            return;
                         }
+                        if (showConfirm("Apakah kamu yakin ingin menghapus buku <b>\"" + bookTitle + "\"</b> dari katalog?")) {
+                            new SwingWorker<Void, Void>() {
+                                protected Void doInBackground() throws Exception {
+                                    Database.deleteBook(id);
+                                    return null;
+                                }
+                                protected void done() {
+                                    try {
+                                        get();
+                                        loadData();
+                                    } catch (Exception ex) {
+                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                        showMessage("Gagal menghapus buku: " + cause.getMessage());
+                                    }
+                                }
+                            }.execute();
+                        }
+                    } catch (Exception ex) {
+                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                        showMessage("Gagal memeriksa pesanan aktif buku: " + cause.getMessage());
                     }
-                }.execute();
-            }
+                }
+            }.execute();
         }
 
         void updateStats() {
@@ -881,11 +918,31 @@ public class AdminDashboardApp {
             JComboBox<String> role = combo("Pelanggan", "Penjual", "Admin");
             JComboBox<String> status = combo("Aktif", "Nonaktif");
 
+            Integer actorId = BukaBukuApp.currentUser == null ? null : BukaBukuApp.currentUser.id;
+            int editingUserId = editing ? idFromLabel(model.getValueAt(row, 0).toString(), "USR-") : 0;
+            boolean editingSelf = editing && actorId != null && editingUserId == actorId;
+            String originalRole = editing ? model.getValueAt(row, 3).toString() : "";
+            String originalStatus = editing ? model.getValueAt(row, 4).toString() : "";
+
             if (editing) {
                 name.setText(model.getValueAt(row, 1).toString());
+                name.setEditable(false);
+                name.setBackground(new Color(245, 245, 245));
+                name.setToolTipText("Nama lengkap hanya dapat diubah oleh pengguna.");
+
                 email.setText(model.getValueAt(row, 2).toString());
-                role.setSelectedItem(model.getValueAt(row, 3).toString());
-                status.setSelectedItem(model.getValueAt(row, 4).toString());
+                email.setEditable(false);
+                email.setBackground(new Color(245, 245, 245));
+                email.setToolTipText("Alamat email hanya dapat diubah oleh pengguna.");
+
+                role.setSelectedItem(originalRole);
+                status.setSelectedItem(originalStatus);
+                if (editingSelf) {
+                    role.setEnabled(false);
+                    status.setEnabled(false);
+                    role.setToolTipText("Role akun yang sedang aktif login tidak dapat diubah.");
+                    status.setToolTipText("Status akun yang sedang aktif login tidak dapat dinonaktifkan.");
+                }
             }
 
             JPanel roleStatusRow = new JPanel(new GridLayout(1, 2, 12, 0));
@@ -924,12 +981,31 @@ public class AdminDashboardApp {
                 String statusText = status.getSelectedItem().toString();
                 String usernameText = username.getText().trim();
                 String passwordText = new String(password.getPassword());
-                int userId = editing ? idFromLabel(model.getValueAt(row, 0).toString(), "USR-") : 0;
+                int userId = editingUserId;
+
+                if (editingSelf && (!"Admin".equalsIgnoreCase(roleText) || !"Aktif".equalsIgnoreCase(statusText))) {
+                    showMessage("Anda tidak dapat menonaktifkan atau menurunkan role akun yang sedang digunakan untuk login.");
+                    return false;
+                }
+                if (editing && "Admin".equalsIgnoreCase(originalRole) && "Aktif".equalsIgnoreCase(originalStatus)
+                        && (!"Admin".equalsIgnoreCase(roleText) || !"Aktif".equalsIgnoreCase(statusText))) {
+                    int activeAdminCount = 0;
+                    for (int i = 0; i < model.getRowCount(); i++) {
+                        if ("Admin".equalsIgnoreCase(String.valueOf(model.getValueAt(i, 3)))
+                                && "Aktif".equalsIgnoreCase(String.valueOf(model.getValueAt(i, 4)))) {
+                            activeAdminCount++;
+                        }
+                    }
+                    if (activeAdminCount <= 1) {
+                        showMessage("Tidak dapat menonaktifkan atau mengubah role satu-satunya akun Admin yang aktif.");
+                        return false;
+                    }
+                }
 
                 new SwingWorker<Void, Void>() {
                     protected Void doInBackground() throws Exception {
                         if (editing) {
-                            Database.updateUser(userId, fullName, emailText, roleText, statusText);
+                            Database.updateUser(userId, roleText, statusText, actorId);
                         } else {
                             Database.createUser(fullName, usernameText, emailText, passwordText, roleText, statusText);
                         }
@@ -940,7 +1016,8 @@ public class AdminDashboardApp {
                             get();
                             loadData();
                         } catch (Exception ex) {
-                            showMessage("Gagal menyimpan pengguna: " + ex.getMessage());
+                            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                            showMessage("Gagal menyimpan pengguna: " + cause.getMessage());
                         }
                     }
                 }.execute();
@@ -950,11 +1027,31 @@ public class AdminDashboardApp {
 
         void deleteUser(int row) {
             String userName = model.getValueAt(row, 1).toString();
+            String userRole = model.getValueAt(row, 3).toString();
+            String userStatus = model.getValueAt(row, 4).toString();
+            int id = idFromLabel(model.getValueAt(row, 0).toString(), "USR-");
+            Integer actorId = BukaBukuApp.currentUser == null ? null : BukaBukuApp.currentUser.id;
+            if (actorId != null && id == actorId) {
+                showMessage("Akun yang sedang digunakan untuk login tidak dapat dihapus.");
+                return;
+            }
+            if ("Admin".equalsIgnoreCase(userRole) && "Aktif".equalsIgnoreCase(userStatus)) {
+                int activeAdminCount = 0;
+                for (int i = 0; i < model.getRowCount(); i++) {
+                    if ("Admin".equalsIgnoreCase(String.valueOf(model.getValueAt(i, 3)))
+                            && "Aktif".equalsIgnoreCase(String.valueOf(model.getValueAt(i, 4)))) {
+                        activeAdminCount++;
+                    }
+                }
+                if (activeAdminCount <= 1) {
+                    showMessage("Tidak dapat menghapus satu-satunya akun Admin yang aktif.");
+                    return;
+                }
+            }
             if (showConfirm("Apakah kamu yakin ingin menghapus akun pengguna <b>\"" + userName + "\"</b>?")) {
-                int id = idFromLabel(model.getValueAt(row, 0).toString(), "USR-");
                 new SwingWorker<Void, Void>() {
                     protected Void doInBackground() throws Exception {
-                        Database.deleteUser(id);
+                        Database.deleteUser(id, actorId);
                         return null;
                     }
                     protected void done() {
@@ -962,7 +1059,8 @@ public class AdminDashboardApp {
                             get();
                             loadData();
                         } catch (Exception ex) {
-                            showMessage("Gagal menghapus pengguna: " + ex.getMessage());
+                            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                            showMessage("Gagal menghapus pengguna: " + cause.getMessage());
                         }
                     }
                 }.execute();
@@ -1023,14 +1121,14 @@ public class AdminDashboardApp {
             centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
             table.getColumnModel().getColumn(0).setPreferredWidth(95);
             table.getColumnModel().getColumn(0).setCellRenderer(centerRenderer);
-            table.getColumnModel().getColumn(1).setPreferredWidth(160);
-            table.getColumnModel().getColumn(2).setPreferredWidth(250);
-            table.getColumnModel().getColumn(3).setPreferredWidth(130);
-            table.getColumnModel().getColumn(4).setPreferredWidth(120);
+            table.getColumnModel().getColumn(1).setPreferredWidth(150);
+            table.getColumnModel().getColumn(2).setPreferredWidth(215);
+            table.getColumnModel().getColumn(3).setPreferredWidth(125);
+            table.getColumnModel().getColumn(4).setPreferredWidth(115);
             table.getColumnModel().getColumn(4).setCellRenderer(new StatusRenderer());
-            table.getColumnModel().getColumn(5).setPreferredWidth(165);
-            table.getColumnModel().getColumn(5).setMinWidth(160);
-            table.getColumnModel().getColumn(5).setCellRenderer(new ActionRenderer());
+            table.getColumnModel().getColumn(5).setPreferredWidth(215);
+            table.getColumnModel().getColumn(5).setMinWidth(210);
+            table.getColumnModel().getColumn(5).setCellRenderer(new ActionRenderer("Perbarui Status", true));
             table.getColumnModel().getColumn(5).setCellEditor(new OrderActionEditor(this));
 
             JScrollPane scrollPane = new JScrollPane(table);
@@ -1070,16 +1168,32 @@ public class AdminDashboardApp {
 
         void openOrderDialog(int row) {
             boolean editing = row >= 0;
+            String currentStatus = editing ? String.valueOf(model.getValueAt(row, 4)) : "";
+            if (editing && isOrderLocked(currentStatus)) {
+                showMessage("Pesanan yang sudah berstatus " + currentStatus + " tidak dapat diubah lagi.");
+                return;
+            }
+
             JTextField customer = field(), item = field(), price = field();
             JComboBox<String> status = combo("Pending", "Diproses", "Dikirim", "Selesai", "Dibatalkan");
 
             if (editing) {
+                Color readOnlyBg = new Color(245, 245, 245);
                 customer.setText(model.getValueAt(row, 1).toString());
+                customer.setEditable(false);
+                customer.setBackground(readOnlyBg);
+                customer.setToolTipText("Data pelanggan tidak dapat diubah oleh admin.");
+
                 item.setText(model.getValueAt(row, 2).toString());
                 item.setEditable(false);
-                item.setBackground(new Color(245, 245, 245));
-                item.setToolTipText("Detail item pesanan pelanggan terjaga otomatis.");
+                item.setBackground(readOnlyBg);
+                item.setToolTipText("Detail item pesanan pelanggan tidak dapat diubah.");
+
                 price.setText(model.getValueAt(row, 3).toString().replaceAll("[^0-9]", ""));
+                price.setEditable(false);
+                price.setBackground(readOnlyBg);
+                price.setToolTipText("Total harga pesanan tidak dapat diubah oleh admin.");
+
                 status.setSelectedItem(model.getValueAt(row, 4).toString());
             }
 
@@ -1089,21 +1203,43 @@ public class AdminDashboardApp {
             form.add(formField("Total Harga (Rp)", price)); addGap(form);
             form.add(formField("Status Pesanan", status));
 
-            showDialog(editing ? "Update Pesanan" : "Tambah Pesanan Baru", form, () -> {
+            showDialog(editing ? "Perbarui Status Pesanan" : "Tambah Pesanan Baru", form, () -> {
                 try {
+                    String statusText = status.getSelectedItem().toString();
+                    if (editing) {
+                        String id = model.getValueAt(row, 0).toString();
+                        new SwingWorker<Void, Void>() {
+                            protected Void doInBackground() throws Exception {
+                                Database.updateOrderStatus(id, statusText);
+                                return null;
+                            }
+                            protected void done() {
+                                try {
+                                    get();
+                                    loadData();
+                                    if ("Dibatalkan".equalsIgnoreCase(statusText)) {
+                                        refreshBookPanelIfPresent();
+                                    }
+                                } catch (Exception ex) {
+                                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                    showMessage("Gagal memperbarui status pesanan: " + cause.getMessage());
+                                }
+                            }
+                        }.execute();
+                        return true;
+                    }
+
                     if (customer.getText().trim().isEmpty() || item.getText().trim().isEmpty())
                         throw new IllegalArgumentException("Nama pelanggan dan item wajib diisi.");
                     long amount = Long.parseLong(price.getText().trim());
                     if (amount < 0) throw new IllegalArgumentException("Harga tidak boleh negatif.");
 
-                    String id = editing ? model.getValueAt(row, 0).toString() : null;
                     String customerName = customer.getText().trim();
                     String itemText = item.getText().trim();
-                    String statusText = status.getSelectedItem().toString();
 
                     new SwingWorker<Void, Void>() {
                         protected Void doInBackground() throws Exception {
-                            Database.saveAdminOrder(id, customerName, itemText, amount, statusText);
+                            Database.saveAdminOrder(null, customerName, itemText, amount, statusText);
                             return null;
                         }
                         protected void done() {
@@ -1111,7 +1247,8 @@ public class AdminDashboardApp {
                                 get();
                                 loadData();
                             } catch (Exception ex) {
-                                showMessage("Gagal menyimpan pesanan: " + ex.getMessage());
+                                Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                showMessage("Gagal menyimpan pesanan: " + cause.getMessage());
                             }
                         }
                     }.execute();
@@ -1126,6 +1263,11 @@ public class AdminDashboardApp {
         }
 
         void deleteOrder(int row) {
+            String currentStatus = String.valueOf(model.getValueAt(row, 4));
+            if (isOrderLocked(currentStatus)) {
+                showMessage("Pesanan yang sudah berstatus " + currentStatus + " tidak dapat dihapus.");
+                return;
+            }
             String orderId = model.getValueAt(row, 0).toString();
             if (showConfirm("Apakah kamu yakin ingin menghapus data pesanan <b>\"" + orderId + "\"</b>?")) {
                 new SwingWorker<Void, Void>() {
@@ -1137,8 +1279,10 @@ public class AdminDashboardApp {
                         try {
                             get();
                             loadData();
+                            refreshBookPanelIfPresent();
                         } catch (Exception ex) {
-                            showMessage("Gagal menghapus pesanan: " + ex.getMessage());
+                            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                            showMessage("Gagal menghapus pesanan: " + cause.getMessage());
                         }
                     }
                 }.execute();
@@ -1161,10 +1305,17 @@ public class AdminDashboardApp {
     // =============================== RENDERER & EDITOR AKSI =============================
 
     static class ActionRenderer extends JPanel implements TableCellRenderer {
-        JButton edit = smallActionButton("Edit", SAGE_GREEN);
-        JButton delete = smallActionButton("Hapus", RED);
+        final JButton edit;
+        final JButton delete = smallActionButton("Hapus", RED);
+        final boolean lockCompletedOrders;
 
         ActionRenderer() {
+            this("Edit", false);
+        }
+
+        ActionRenderer(String editLabel, boolean lockCompletedOrders) {
+            this.edit = smallActionButton(editLabel, SAGE_GREEN);
+            this.lockCompletedOrders = lockCompletedOrders;
             setLayout(new GridBagLayout());
             setBackground(WHITE);
             JPanel box = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 0));
@@ -1177,6 +1328,10 @@ public class AdminDashboardApp {
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
                                                        boolean focus, int row, int column) {
             setBackground(selected ? SOFT_PINK : WHITE);
+            boolean locked = lockCompletedOrders
+                    && isOrderLocked(String.valueOf(table.getValueAt(row, 4)));
+            edit.setEnabled(!locked);
+            delete.setEnabled(!locked);
             return this;
         }
     }
@@ -1231,7 +1386,7 @@ public class AdminDashboardApp {
 
     static class OrderActionEditor extends AbstractCellEditor implements TableCellEditor {
         JPanel panel = new JPanel(new GridBagLayout());
-        JButton edit = smallActionButton("Edit", SAGE_GREEN), delete = smallActionButton("Hapus", RED);
+        JButton edit = smallActionButton("Perbarui Status", SAGE_GREEN), delete = smallActionButton("Hapus", RED);
         OrderPanel owner; int row;
         OrderActionEditor(OrderPanel owner) {
             this.owner = owner;
@@ -1246,6 +1401,12 @@ public class AdminDashboardApp {
         }
         public Component getTableCellEditorComponent(JTable t, Object v, boolean s, int r, int c) {
             row = t.convertRowIndexToModel(r);
+            String currentStatus = String.valueOf(t.getValueAt(r, 4));
+            boolean locked = isOrderLocked(currentStatus);
+            edit.setEnabled(!locked);
+            delete.setEnabled(!locked);
+            edit.setToolTipText(locked ? "Pesanan berstatus " + currentStatus + " tidak dapat diubah." : null);
+            delete.setToolTipText(locked ? "Pesanan berstatus " + currentStatus + " tidak dapat dihapus." : null);
             panel.setBackground(SOFT_PINK);
             return panel;
         }
@@ -1364,7 +1525,9 @@ class AdminRoundedButton extends JButton {
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setColor(getModel().isRollover() ? bg.darker() : bg);
+        Color drawBg = !isEnabled() ? new Color(195, 195, 198)
+                : (getModel().isRollover() ? bg.darker() : bg);
+        g2.setColor(drawBg);
         g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
         g2.dispose();
         super.paintComponent(g);

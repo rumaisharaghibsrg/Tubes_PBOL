@@ -41,7 +41,17 @@ final class Database {
                     + "title VARCHAR(255) NOT NULL, author VARCHAR(255) NOT NULL,"
                     + "category VARCHAR(120) NOT NULL, price BIGINT NOT NULL,"
                     + "image_path VARCHAR(500) NOT NULL, description TEXT NOT NULL,"
-                    + "stock INT NOT NULL DEFAULT 0)");
+                    + "stock INT NOT NULL DEFAULT 0,"
+                    + "is_deleted TINYINT(1) NOT NULL DEFAULT 0)");
+            try (ResultSet col = statement.executeQuery(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS "
+                            + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'books' "
+                            + "AND COLUMN_NAME = 'is_deleted'")) {
+                if (col.next() && col.getLong(1) == 0) {
+                    statement.executeUpdate(
+                            "ALTER TABLE books ADD COLUMN is_deleted TINYINT(1) NOT NULL DEFAULT 0");
+                }
+            }
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS users ("
                     + "id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,"
                     + "full_name VARCHAR(255) NOT NULL, username VARCHAR(80) NOT NULL UNIQUE,"
@@ -150,7 +160,7 @@ final class Database {
     static List<Book> getBooks() throws SQLException {
         List<Book> books = new ArrayList<>();
         String sql = "SELECT id, title, author, category, price, image_path, description, stock "
-                + "FROM books ORDER BY id";
+                + "FROM books WHERE is_deleted = 0 ORDER BY id";
         try (Connection connection = connect();
              Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery(sql)) {
@@ -178,7 +188,8 @@ final class Database {
     }
 
     static void updateBook(Book book) throws SQLException {
-        String sql = "UPDATE books SET title=?, author=?, category=?, price=?, image_path=?, description=?, stock=? WHERE id=?";
+        String sql = "UPDATE books SET title=?, author=?, category=?, price=?, image_path=?, description=?, stock=? "
+                + "WHERE id=? AND is_deleted = 0";
         try (Connection connection = connect(); PreparedStatement update = connection.prepareStatement(sql)) {
             update.setString(1, book.title);
             update.setString(2, book.author);
@@ -202,14 +213,34 @@ final class Database {
         statement.setInt(7, book.stock);
     }
 
+    static boolean hasActiveOrdersForBook(int id) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM order_items oi "
+                + "JOIN orders o ON oi.order_id = o.id "
+                + "WHERE oi.book_id = ? AND TRIM(LOWER(o.status)) NOT IN ('selesai', 'dibatalkan')";
+        try (Connection connection = connect();
+             PreparedStatement check = connection.prepareStatement(sql)) {
+            check.setInt(1, id);
+            try (ResultSet rows = check.executeQuery()) {
+                return rows.next() && rows.getLong(1) > 0;
+            }
+        }
+    }
+
     static void deleteBook(int id) throws SQLException {
         try (Connection connection = connect()) {
             connection.setAutoCommit(false);
             try {
-                try (PreparedStatement updateItems = connection.prepareStatement(
-                        "UPDATE order_items SET book_id=NULL WHERE book_id=?")) {
-                    updateItems.setInt(1, id);
-                    updateItems.executeUpdate();
+                String activeOrderSql = "SELECT COUNT(*) FROM order_items oi "
+                        + "JOIN orders o ON oi.order_id = o.id "
+                        + "WHERE oi.book_id = ? AND TRIM(LOWER(o.status)) NOT IN ('selesai', 'dibatalkan')";
+                try (PreparedStatement checkOrders = connection.prepareStatement(activeOrderSql)) {
+                    checkOrders.setInt(1, id);
+                    try (ResultSet rows = checkOrders.executeQuery()) {
+                        if (rows.next() && rows.getLong(1) > 0) {
+                            throw new SQLException(
+                                    "Buku tidak dapat dihapus selama masih ada pesanan yang belum Selesai atau Dibatalkan.");
+                        }
+                    }
                 }
                 try (PreparedStatement delWishlist = connection.prepareStatement(
                         "DELETE FROM wishlist WHERE book_id=?")) {
@@ -221,9 +252,10 @@ final class Database {
                     delCart.setInt(1, id);
                     delCart.executeUpdate();
                 }
-                try (PreparedStatement delete = connection.prepareStatement("DELETE FROM books WHERE id=?")) {
-                    delete.setInt(1, id);
-                    if (delete.executeUpdate() != 1) throw new SQLException("Buku tidak ditemukan.");
+                try (PreparedStatement softDelete = connection.prepareStatement(
+                        "UPDATE books SET is_deleted = 1 WHERE id=? AND is_deleted = 0")) {
+                    softDelete.setInt(1, id);
+                    if (softDelete.executeUpdate() != 1) throw new SQLException("Buku tidak ditemukan.");
                 }
                 connection.commit();
             } catch (SQLException ex) {
@@ -290,27 +322,168 @@ final class Database {
         }
     }
 
-    static void updateUser(int id, String fullName, String email, String role, String status)
+    static void updateUser(int id, String role, String status) throws SQLException {
+        updateUser(id, role, status, null);
+    }
+
+    static void updateUser(int id, String role, String status, Integer actorUserId)
             throws SQLException {
-        try (Connection connection = connect();
-             PreparedStatement update = connection.prepareStatement(
-                     "UPDATE users SET full_name=?, email=?, role=?, status=? WHERE id=?")) {
-            update.setString(1, fullName);
-            update.setString(2, email);
-            update.setString(3, role);
-            update.setString(4, status);
-            update.setInt(5, id);
-            if (update.executeUpdate() != 1) throw new SQLException("Pengguna tidak ditemukan.");
+        if (actorUserId != null && id == actorUserId
+                && (!"Admin".equalsIgnoreCase(role) || !"Aktif".equalsIgnoreCase(status))) {
+            throw new SQLException("Anda tidak dapat menonaktifkan atau menurunkan role akun yang sedang digunakan untuk login.");
+        }
+        try (Connection connection = connect()) {
+            connection.setAutoCommit(false);
+            try {
+                boolean wasActiveAdmin = false;
+                try (PreparedStatement checkTarget = connection.prepareStatement(
+                        "SELECT role, status FROM users WHERE id=? FOR UPDATE")) {
+                    checkTarget.setInt(1, id);
+                    try (ResultSet rs = checkTarget.executeQuery()) {
+                        if (!rs.next()) throw new SQLException("Pengguna tidak ditemukan.");
+                        wasActiveAdmin = "Admin".equalsIgnoreCase(rs.getString("role"))
+                                && "Aktif".equalsIgnoreCase(rs.getString("status"));
+                    }
+                }
+                boolean remainsActiveAdmin = "Admin".equalsIgnoreCase(role) && "Aktif".equalsIgnoreCase(status);
+                if (wasActiveAdmin && !remainsActiveAdmin && countActiveAdmins(connection) <= 1) {
+                    throw new SQLException("Tidak dapat menonaktifkan atau mengubah role satu-satunya akun Admin yang aktif.");
+                }
+                try (PreparedStatement update = connection.prepareStatement(
+                        "UPDATE users SET role=?, status=? WHERE id=?")) {
+                    update.setString(1, role);
+                    update.setString(2, status);
+                    update.setInt(3, id);
+                    if (update.executeUpdate() != 1) throw new SQLException("Pengguna tidak ditemukan.");
+                }
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw userWriteError(ex);
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+    }
+
+    static UserAccount updateProfile(int userId, String fullName, String username,
+                                     String currentPassword, String newPassword) throws SQLException {
+        String trimmedName = fullName == null ? "" : fullName.trim();
+        String trimmedUsername = username == null ? "" : username.trim();
+        if (trimmedName.isEmpty()) throw new SQLException("Nama lengkap wajib diisi.");
+        if (trimmedUsername.isEmpty()) throw new SQLException("Username wajib diisi.");
+        if (trimmedUsername.matches(".*\\s+.*")) throw new SQLException("Username tidak boleh mengandung spasi.");
+
+        boolean changePassword = newPassword != null && !newPassword.isEmpty();
+        if (changePassword) {
+            if (currentPassword == null || currentPassword.isEmpty()) {
+                throw new SQLException("Password lama wajib diisi untuk mengubah password.");
+            }
+            if (newPassword.length() < 8) {
+                throw new SQLException("Password baru harus memiliki minimal 8 karakter.");
+            }
+        }
+
+        try (Connection connection = connect()) {
+            try (PreparedStatement checkDup = connection.prepareStatement(
+                    "SELECT COUNT(*) FROM users WHERE LOWER(username)=LOWER(?) AND id<>?")) {
+                checkDup.setString(1, trimmedUsername);
+                checkDup.setInt(2, userId);
+                try (ResultSet rows = checkDup.executeQuery()) {
+                    if (rows.next() && rows.getLong(1) > 0) {
+                        throw new SQLException("Username sudah digunakan oleh pengguna lain.");
+                    }
+                }
+            }
+
+            String email;
+            String role;
+            String status;
+            String currentHash;
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT email, password_hash, role, status FROM users WHERE id=?")) {
+                query.setInt(1, userId);
+                try (ResultSet row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Pengguna tidak ditemukan.");
+                    email = row.getString("email");
+                    currentHash = row.getString("password_hash");
+                    role = row.getString("role");
+                    status = row.getString("status");
+                }
+            }
+
+            if (changePassword) {
+                if (!verifyPassword(currentPassword, currentHash)) {
+                    throw new SQLException("Password lama tidak sesuai.");
+                }
+                String newHash = hashPassword(newPassword);
+                try (PreparedStatement update = connection.prepareStatement(
+                        "UPDATE users SET full_name=?, username=?, password_hash=? WHERE id=?")) {
+                    update.setString(1, trimmedName);
+                    update.setString(2, trimmedUsername);
+                    update.setString(3, newHash);
+                    update.setInt(4, userId);
+                    if (update.executeUpdate() != 1) throw new SQLException("Pengguna tidak ditemukan.");
+                }
+            } else {
+                try (PreparedStatement update = connection.prepareStatement(
+                        "UPDATE users SET full_name=?, username=? WHERE id=?")) {
+                    update.setString(1, trimmedName);
+                    update.setString(2, trimmedUsername);
+                    update.setInt(3, userId);
+                    if (update.executeUpdate() != 1) throw new SQLException("Pengguna tidak ditemukan.");
+                }
+            }
+
+            return new UserAccount(userId, trimmedName, trimmedUsername, email, role, status);
         } catch (SQLException ex) {
             throw userWriteError(ex);
         }
     }
 
     static void deleteUser(int id) throws SQLException {
-        try (Connection connection = connect();
-             PreparedStatement delete = connection.prepareStatement("DELETE FROM users WHERE id=?")) {
-            delete.setInt(1, id);
-            if (delete.executeUpdate() != 1) throw new SQLException("Pengguna tidak ditemukan.");
+        deleteUser(id, null);
+    }
+
+    static void deleteUser(int id, Integer actorUserId) throws SQLException {
+        if (actorUserId != null && id == actorUserId) {
+            throw new SQLException("Akun yang sedang digunakan untuk login tidak dapat dihapus.");
+        }
+        try (Connection connection = connect()) {
+            connection.setAutoCommit(false);
+            try {
+                boolean isActiveAdmin = false;
+                try (PreparedStatement checkTarget = connection.prepareStatement(
+                        "SELECT role, status FROM users WHERE id=? FOR UPDATE")) {
+                    checkTarget.setInt(1, id);
+                    try (ResultSet rs = checkTarget.executeQuery()) {
+                        if (!rs.next()) throw new SQLException("Pengguna tidak ditemukan.");
+                        isActiveAdmin = "Admin".equalsIgnoreCase(rs.getString("role"))
+                                && "Aktif".equalsIgnoreCase(rs.getString("status"));
+                    }
+                }
+                if (isActiveAdmin && countActiveAdmins(connection) <= 1) {
+                    throw new SQLException("Tidak dapat menghapus satu-satunya akun Admin yang aktif.");
+                }
+                try (PreparedStatement delete = connection.prepareStatement("DELETE FROM users WHERE id=?")) {
+                    delete.setInt(1, id);
+                    if (delete.executeUpdate() != 1) throw new SQLException("Pengguna tidak ditemukan.");
+                }
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+    }
+
+    private static long countActiveAdmins(Connection connection) throws SQLException {
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery(
+                     "SELECT COUNT(*) FROM users WHERE LOWER(role)='admin' AND LOWER(status)='aktif'")) {
+            return rs.next() ? rs.getLong(1) : 0;
         }
     }
 
@@ -399,7 +572,7 @@ final class Database {
         } else {
             whereClause = "WHERE (user_id=? OR (user_id IS NULL AND LOWER(customer_name)=LOWER(?))) ";
         }
-        String sql = "SELECT id, customer_name, created_at, total, status FROM orders "
+        String sql = "SELECT id, customer_name, phone, address, payment_method, created_at, total, status FROM orders "
                 + whereClause + "ORDER BY created_at DESC, id DESC";
         try (Connection connection = connect(); PreparedStatement query = connection.prepareStatement(sql)) {
             if (userId != null) {
@@ -418,6 +591,9 @@ final class Database {
                     Order order = new Order(orderNumber(id), date, items,
                             rows.getLong("total"), rows.getString("status"));
                     order.customerName = rows.getString("customer_name");
+                    order.phone = rows.getString("phone");
+                    order.address = rows.getString("address");
+                    order.paymentMethod = rows.getString("payment_method");
                     orders.add(order);
                 }
             }
@@ -460,11 +636,11 @@ final class Database {
                 List<Integer> currentPrices = new ArrayList<>();
                 for (CartItem item : items) {
                     try (PreparedStatement lock = connection.prepareStatement(
-                            "SELECT price, stock FROM books WHERE id=? FOR UPDATE")) {
+                            "SELECT price, stock FROM books WHERE id=? AND is_deleted = 0 FOR UPDATE")) {
                         lock.setInt(1, item.book.id);
                         try (ResultSet row = lock.executeQuery()) {
                             if (!row.next() || row.getInt("stock") < item.qty) {
-                                throw new SQLException("Stok buku \"" + item.book.title + "\" tidak mencukupi.");
+                                throw new SQLException("Stok buku \"" + item.book.title + "\" tidak mencukupi atau buku sudah tidak tersedia.");
                             }
                             int price = row.getInt("price");
                             if (price != item.book.price) {
@@ -499,7 +675,7 @@ final class Database {
                 for (int i = 0; i < items.size(); i++) {
                     CartItem item = items.get(i);
                     try (PreparedStatement updateStock = connection.prepareStatement(
-                            "UPDATE books SET stock=stock-? WHERE id=? AND stock>=?")) {
+                            "UPDATE books SET stock=stock-? WHERE id=? AND is_deleted = 0 AND stock>=?")) {
                         updateStock.setInt(1, item.qty);
                         updateStock.setInt(2, item.book.id);
                         updateStock.setInt(3, item.qty);
@@ -535,10 +711,15 @@ final class Database {
                     }
                 }
                 connection.commit();
-                return new Order(orderNumber((int) orderId),
+                Order created = new Order(orderNumber((int) orderId),
                         new java.text.SimpleDateFormat("d MMMM yyyy 'pukul' HH.mm",
                                 Locale.forLanguageTag("id-ID")).format(new java.util.Date()),
                         items, total, "Pending");
+                created.customerName = customerName;
+                created.phone = phone;
+                created.address = address;
+                created.paymentMethod = paymentMethod;
+                return created;
             } catch (SQLException ex) {
                 connection.rollback();
                 throw ex;
@@ -612,12 +793,59 @@ final class Database {
         }
     }
 
+    private static void restoreOrderStock(Connection connection, int orderId) throws SQLException {
+        try (PreparedStatement selectItems = connection.prepareStatement(
+                "SELECT book_id, quantity FROM order_items WHERE order_id=? AND book_id IS NOT NULL")) {
+            selectItems.setInt(1, orderId);
+            try (ResultSet rs = selectItems.executeQuery()) {
+                while (rs.next()) {
+                    int bookId = rs.getInt("book_id");
+                    int qty = rs.getInt("quantity");
+                    try (PreparedStatement restoreStock = connection.prepareStatement(
+                            "UPDATE books SET stock=stock+? WHERE id=?")) {
+                        restoreStock.setInt(1, qty);
+                        restoreStock.setInt(2, bookId);
+                        restoreStock.executeUpdate();
+                    }
+                }
+            }
+        }
+    }
+
     static void updateOrderStatus(String orderId, String status) throws SQLException {
-        try (Connection connection = connect();
-             PreparedStatement update = connection.prepareStatement("UPDATE orders SET status=? WHERE id=?")) {
-            update.setString(1, status);
-            update.setLong(2, parseId(orderId, "ORD-"));
-            if (update.executeUpdate() != 1) throw new SQLException("Pesanan tidak ditemukan.");
+        int id = parseId(orderId, "ORD-");
+        try (Connection connection = connect()) {
+            connection.setAutoCommit(false);
+            try {
+                String currentStatus;
+                try (PreparedStatement check = connection.prepareStatement(
+                        "SELECT status FROM orders WHERE id=? FOR UPDATE")) {
+                    check.setInt(1, id);
+                    try (ResultSet rs = check.executeQuery()) {
+                        if (!rs.next()) throw new SQLException("Pesanan tidak ditemukan.");
+                        currentStatus = rs.getString("status");
+                        if ("Selesai".equalsIgnoreCase(currentStatus)
+                                || "Dibatalkan".equalsIgnoreCase(currentStatus)) {
+                            throw new SQLException("Pesanan yang sudah berstatus " + currentStatus
+                                    + " tidak dapat diubah lagi.");
+                        }
+                    }
+                }
+                if ("Dibatalkan".equalsIgnoreCase(status)) {
+                    restoreOrderStock(connection, id);
+                }
+                try (PreparedStatement update = connection.prepareStatement("UPDATE orders SET status=? WHERE id=?")) {
+                    update.setString(1, status);
+                    update.setInt(2, id);
+                    if (update.executeUpdate() != 1) throw new SQLException("Pesanan tidak ditemukan.");
+                }
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            } finally {
+                connection.setAutoCommit(true);
+            }
         }
     }
 
@@ -626,23 +854,20 @@ final class Database {
             connection.setAutoCommit(false);
             try {
                 int id = parseId(orderId, "ORD-");
-                // Kembalikan stok buku untuk pesanan yang dihapus
-                try (PreparedStatement selectItems = connection.prepareStatement(
-                        "SELECT book_id, quantity FROM order_items WHERE order_id=? AND book_id IS NOT NULL")) {
-                    selectItems.setInt(1, id);
-                    try (ResultSet rs = selectItems.executeQuery()) {
-                        while (rs.next()) {
-                            int bookId = rs.getInt("book_id");
-                            int qty = rs.getInt("quantity");
-                            try (PreparedStatement restoreStock = connection.prepareStatement(
-                                    "UPDATE books SET stock=stock+? WHERE id=?")) {
-                                restoreStock.setInt(1, qty);
-                                restoreStock.setInt(2, bookId);
-                                restoreStock.executeUpdate();
-                            }
+                try (PreparedStatement check = connection.prepareStatement(
+                        "SELECT status FROM orders WHERE id=? FOR UPDATE")) {
+                    check.setInt(1, id);
+                    try (ResultSet rs = check.executeQuery()) {
+                        if (!rs.next()) throw new SQLException("Pesanan tidak ditemukan.");
+                        String currentStatus = rs.getString("status");
+                        if ("Selesai".equalsIgnoreCase(currentStatus)
+                                || "Dibatalkan".equalsIgnoreCase(currentStatus)) {
+                            throw new SQLException("Pesanan yang sudah berstatus " + currentStatus
+                                    + " tidak dapat dihapus.");
                         }
                     }
                 }
+                restoreOrderStock(connection, id);
                 try (PreparedStatement delete = connection.prepareStatement("DELETE FROM orders WHERE id=?")) {
                     delete.setInt(1, id);
                     if (delete.executeUpdate() != 1) throw new SQLException("Pesanan tidak ditemukan.");
@@ -682,7 +907,7 @@ final class Database {
         List<Book> list = new ArrayList<>();
         String sql = "SELECT b.id, b.title, b.author, b.category, b.price, b.image_path, b.description, b.stock "
                 + "FROM wishlist w JOIN books b ON w.book_id = b.id "
-                + "WHERE w.user_id = ? ORDER BY w.id DESC";
+                + "WHERE w.user_id = ? AND b.is_deleted = 0 ORDER BY w.id DESC";
         try (Connection connection = connect(); PreparedStatement query = connection.prepareStatement(sql)) {
             query.setInt(1, userId);
             try (ResultSet rows = query.executeQuery()) {
@@ -720,7 +945,7 @@ final class Database {
         List<CartItem> list = new ArrayList<>();
         String sql = "SELECT c.quantity, b.id, b.title, b.author, b.category, b.price, b.image_path, b.description, b.stock "
                 + "FROM cart_items c JOIN books b ON c.book_id = b.id "
-                + "WHERE c.user_id = ? ORDER BY c.id ASC";
+                + "WHERE c.user_id = ? AND b.is_deleted = 0 ORDER BY c.id ASC";
         try (Connection connection = connect(); PreparedStatement query = connection.prepareStatement(sql)) {
             query.setInt(1, userId);
             try (ResultSet rows = query.executeQuery()) {

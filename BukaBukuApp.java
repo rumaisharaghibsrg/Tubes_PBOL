@@ -2,15 +2,22 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public class BukaBukuApp {
     // Tema Warna (Didefinisikan persis tanpa perubahan warna)
@@ -41,6 +48,9 @@ public class BukaBukuApp {
     static RoundedButton btnKembaliAdmin;
     static JPanel katalogGridPanel, katalogEmptyPanel, wishlistGridPanel, cartListPanel, riwayatListPanel;
     static JLabel katalogEmptyLabel;
+    static JTextField katalogSearchField;
+    static JComboBox<String> katalogCategoryCombo;
+    static final String SEARCH_PLACEHOLDER = "Cari judul buku atau penulis...";
     static JLabel labelTotalHarga, labelTotalPesanan, labelMenungguDiproses, labelTotalPengeluaran;
     private static final java.util.Map<String, ImageIcon> ICON_CACHE = new java.util.HashMap<>();
 
@@ -163,6 +173,7 @@ public class BukaBukuApp {
             btnKembaliAdmin = new RoundedButton("Kembali ke Admin", COLOR_DARK_GREEN, Color.WHITE);
             btnKembaliAdmin.setFont(new Font("Segoe UI", Font.BOLD, 12));
             btnKembaliAdmin.setBorder(new EmptyBorder(7, 14, 7, 14));
+            btnKembaliAdmin.setPreferredSize(null);
             btnKembaliAdmin.addActionListener(e -> {
                 if (currentUser != null && "Admin".equalsIgnoreCase(currentUser.role)) {
                     mainFrame = null;
@@ -351,12 +362,9 @@ public class BukaBukuApp {
     }
 
     static void refreshGrids(JFrame frame) {
+        refreshCategoryOptions();
         if (katalogGridPanel != null) {
-            katalogGridPanel.removeAll();
-            for (Book b : allBooks) katalogGridPanel.add(createBookCard(b, frame));
-            katalogGridPanel.setVisible(true);
-            if (katalogEmptyPanel != null) katalogEmptyPanel.setVisible(false);
-            katalogGridPanel.revalidate(); katalogGridPanel.repaint();
+            filterKatalog(currentSearchQuery(), frame);
         }
         if (wishlistGridPanel != null) {
             wishlistGridPanel.removeAll();
@@ -388,7 +396,7 @@ public class BukaBukuApp {
                 riwayatListPanel.add(empty);
             } else {
                 for (Order order : orderHistory) {
-                    riwayatListPanel.add(createOrderCard(order));
+                    riwayatListPanel.add(createOrderCard(order, frame));
                     riwayatListPanel.add(Box.createRigidArea(new Dimension(0, 15)));
                 }
             }
@@ -398,19 +406,51 @@ public class BukaBukuApp {
         }
     }
 
+    static String currentSearchQuery() {
+        if (katalogSearchField == null) return "";
+        String txt = katalogSearchField.getText();
+        return SEARCH_PLACEHOLDER.equals(txt) ? "" : txt;
+    }
+
+    static void refreshCategoryOptions() {
+        if (katalogCategoryCombo == null) return;
+        Object selected = katalogCategoryCombo.getSelectedItem();
+        Set<String> categories = new LinkedHashSet<>();
+        categories.add("Semua Kategori");
+        for (Book b : allBooks) {
+            if (b.category != null && !b.category.trim().isEmpty()) {
+                categories.add(b.category.trim());
+            }
+        }
+        java.awt.event.ActionListener[] listeners = katalogCategoryCombo.getActionListeners();
+        for (java.awt.event.ActionListener l : listeners) katalogCategoryCombo.removeActionListener(l);
+        katalogCategoryCombo.removeAllItems();
+        for (String cat : categories) katalogCategoryCombo.addItem(cat);
+        if (selected != null && categories.contains(selected.toString())) {
+            katalogCategoryCombo.setSelectedItem(selected.toString());
+        } else {
+            katalogCategoryCombo.setSelectedIndex(0);
+        }
+        for (java.awt.event.ActionListener l : listeners) katalogCategoryCombo.addActionListener(l);
+    }
+
     static void filterKatalog(String query, JFrame frame) {
         if (katalogGridPanel == null) return;
         katalogGridPanel.removeAll();
         
-        String keyword = query.trim().toLowerCase();
+        String keyword = query == null ? "" : query.trim().toLowerCase();
+        String selectedCat = katalogCategoryCombo == null || katalogCategoryCombo.getSelectedItem() == null
+                ? "Semua Kategori" : katalogCategoryCombo.getSelectedItem().toString();
+        boolean allCategories = "Semua Kategori".equalsIgnoreCase(selectedCat);
         boolean foundAny = false;
 
         for (Book b : allBooks) {
-            if (keyword.isEmpty() || 
-                b.title.toLowerCase().contains(keyword) || 
-                b.author.toLowerCase().contains(keyword) ||
-                b.category.toLowerCase().contains(keyword)) {
-                
+            boolean matchCat = allCategories || (b.category != null && b.category.equalsIgnoreCase(selectedCat));
+            boolean matchKey = keyword.isEmpty()
+                    || b.title.toLowerCase().contains(keyword)
+                    || b.author.toLowerCase().contains(keyword)
+                    || b.category.toLowerCase().contains(keyword);
+            if (matchCat && matchKey) {
                 katalogGridPanel.add(createBookCard(b, frame));
                 foundAny = true;
             }
@@ -418,7 +458,15 @@ public class BukaBukuApp {
 
         if (!foundAny) {
             if (katalogEmptyPanel != null && katalogEmptyLabel != null) {
-                katalogEmptyLabel.setText("Tidak ada buku yang cocok dengan \"" + query.trim() + "\"");
+                String msg;
+                if (!keyword.isEmpty() && !allCategories) {
+                    msg = "Tidak ada buku di kategori \"" + selectedCat + "\" yang cocok dengan \"" + query.trim() + "\"";
+                } else if (!allCategories) {
+                    msg = "Belum ada buku pada kategori \"" + selectedCat + "\"";
+                } else {
+                    msg = "Tidak ada buku yang cocok dengan \"" + (query == null ? "" : query.trim()) + "\"";
+                }
+                katalogEmptyLabel.setText(msg);
                 katalogGridPanel.setVisible(false);
                 katalogEmptyPanel.setVisible(true);
                 katalogEmptyPanel.revalidate();
@@ -431,6 +479,26 @@ public class BukaBukuApp {
 
         katalogGridPanel.revalidate();
         katalogGridPanel.repaint();
+    }
+
+    static void syncBookStockLocally(int bookId, int qtyPurchased) {
+        for (Book b : allBooks) {
+            if (b.id == bookId) b.stock = Math.max(0, b.stock - qtyPurchased);
+        }
+        for (Book wb : wishlistData) {
+            if (wb.id == bookId) wb.stock = Math.max(0, wb.stock - qtyPurchased);
+        }
+        for (CartItem ci : cartData) {
+            if (ci.book.id == bookId) ci.book.stock = Math.max(0, ci.book.stock - qtyPurchased);
+        }
+    }
+
+    static String escapeHtml(String text) {
+        if (text == null) return "";
+        return text.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     static void addToCart(Book book, JFrame frame) {
@@ -499,11 +567,11 @@ public class BukaBukuApp {
 
     static void updateRingkasanBelanja() {
         if (labelTotalHarga != null) {
-            int total = 0;
+            long total = 0;
             for (CartItem item : cartData) {
-                if (item.selected) total += (item.book.price * item.qty);
+                if (item.selected) total += ((long) item.book.price * item.qty);
             }
-            labelTotalHarga.setText(String.format("Rp %,d", total).replace(',', '.'));
+            labelTotalHarga.setText(formatRupiah(total));
         }
     }
 
@@ -687,7 +755,7 @@ public class BukaBukuApp {
         return scrollPane;
     }
 
-    static JPanel createOrderCard(Order order) {
+    static JPanel createOrderCard(Order order, JFrame frame) {
         RoundedPanel card = new RoundedPanel(18, CARD_BG);
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
         card.setBorder(new EmptyBorder(20, 24, 20, 24));
@@ -807,12 +875,23 @@ public class BukaBukuApp {
         JPanel footerRow = new JPanel(new BorderLayout(16, 0));
         footerRow.setOpaque(false);
         footerRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        footerRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        footerRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+
+        JPanel footerLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 6));
+        footerLeft.setOpaque(false);
 
         JLabel itemCountInfo = new JLabel(order.items.size() + " produk");
         itemCountInfo.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         itemCountInfo.setForeground(TEXT_MUTED);
-        itemCountInfo.setVerticalAlignment(SwingConstants.BOTTOM);
+
+        RoundedButton btnDownloadPdf = new RoundedButton("Unduh Struk (PDF)", COLOR_DARK_GREEN, Color.WHITE);
+        btnDownloadPdf.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        btnDownloadPdf.setBorder(new EmptyBorder(6, 14, 6, 14));
+        btnDownloadPdf.setPreferredSize(null);
+        btnDownloadPdf.addActionListener(e -> exportOrderPdfWithChooser(order, frame));
+
+        footerLeft.add(itemCountInfo);
+        footerLeft.add(btnDownloadPdf);
 
         JPanel innerRight = new JPanel();
         innerRight.setLayout(new BoxLayout(innerRight, BoxLayout.Y_AXIS));
@@ -832,11 +911,191 @@ public class BukaBukuApp {
         innerRight.add(Box.createRigidArea(new Dimension(0, 2)));
         innerRight.add(lblTotalSum);
 
-        footerRow.add(itemCountInfo, BorderLayout.WEST);
+        footerRow.add(footerLeft, BorderLayout.WEST);
         footerRow.add(innerRight, BorderLayout.EAST);
 
         card.add(footerRow);
         return card;
+    }
+
+    static void exportOrderPdfWithChooser(Order order, JFrame frame) {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Simpan Struk Pembelian (PDF)");
+        chooser.setFileFilter(new FileNameExtensionFilter("Dokumen PDF (*.pdf)", "pdf"));
+        chooser.setSelectedFile(new File("Struk-" + order.id + ".pdf"));
+        if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+
+        File selected = chooser.getSelectedFile();
+        if (!selected.getName().toLowerCase().endsWith(".pdf")) {
+            selected = new File(selected.getParentFile(), selected.getName() + ".pdf");
+        }
+        if (selected.exists()) {
+            int overwrite = JOptionPane.showConfirmDialog(frame,
+                    "File \"" + selected.getName() + "\" sudah ada. Timpa file?",
+                    "Konfirmasi Simpan", JOptionPane.YES_NO_OPTION);
+            if (overwrite != JOptionPane.YES_OPTION) return;
+        }
+        try {
+            writeOrderReceiptPdf(order, selected);
+            showNotificationToast(frame, "Struk PDF disimpan: " + selected.getName());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(frame,
+                    "Gagal menyimpan struk PDF:\n" + ex.getMessage(),
+                    "Gagal Ekspor PDF", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    static void writeOrderReceiptPdf(Order order, File outputFile) throws IOException {
+        List<String[]> lines = new ArrayList<>();
+        lines.add(new String[]{"B", "16", "BUKABUKU - STRUK PEMBELIAN"});
+        lines.add(new String[]{"N", "10", "Toko Buku Online BukaBuku"});
+        lines.add(new String[]{"LINE", "", ""});
+        lines.add(new String[]{"B", "10", "No. Pesanan     : " + safePdfText(order.id)});
+        lines.add(new String[]{"N", "10", "Tanggal         : " + safePdfText(order.date)});
+        String customer = (order.customerName != null && !order.customerName.trim().isEmpty())
+                ? order.customerName : (currentUser != null ? currentUser.fullName : "-");
+        lines.add(new String[]{"N", "10", "Nama Pelanggan  : " + safePdfText(customer)});
+        if (order.phone != null && !order.phone.trim().isEmpty()) {
+            lines.add(new String[]{"N", "10", "No. Telepon     : " + safePdfText(order.phone)});
+        }
+        if (order.address != null && !order.address.trim().isEmpty()) {
+            for (String addrLine : wrapText("Alamat          : " + safePdfText(order.address), 78)) {
+                lines.add(new String[]{"N", "10", addrLine});
+            }
+        }
+        if (order.paymentMethod != null && !order.paymentMethod.trim().isEmpty()) {
+            lines.add(new String[]{"N", "10", "Pembayaran      : " + safePdfText(order.paymentMethod)});
+        }
+        lines.add(new String[]{"N", "10", "Status Pesanan  : " + safePdfText(order.status)});
+        lines.add(new String[]{"LINE", "", ""});
+        lines.add(new String[]{"B", "10", "RINCIAN PRODUK"});
+
+        long itemsSubtotal = 0;
+        for (CartItem item : order.items) {
+            long lineSub = (long) item.book.price * item.qty;
+            itemsSubtotal += lineSub;
+            List<String> wrappedTitle = wrapText(safePdfText(item.book.title), 52);
+            for (int i = 0; i < wrappedTitle.size(); i++) {
+                lines.add(new String[]{"B", "10", (i == 0 ? "- " : "  ") + wrappedTitle.get(i)});
+            }
+            lines.add(new String[]{"N", "10", "  " + item.qty + " x " + formatRupiah(item.book.price)
+                    + "  =  " + formatRupiah(lineSub)});
+        }
+
+        lines.add(new String[]{"LINE", "", ""});
+        lines.add(new String[]{"N", "10", "Subtotal Produk : " + formatRupiah(itemsSubtotal)});
+        long ongkir = Math.max(0, order.total - itemsSubtotal);
+        if (ongkir > 0) {
+            lines.add(new String[]{"N", "10", "Ongkos Kirim    : " + formatRupiah(ongkir)});
+        }
+        lines.add(new String[]{"B", "12", "TOTAL PEMBAYARAN: " + formatRupiah(order.total)});
+        lines.add(new String[]{"LINE", "", ""});
+        lines.add(new String[]{"N", "9", "Terima kasih telah berbelanja di BukaBuku!"});
+
+        // Bangun halaman PDF 1.4 standar (A4: 595 x 842 pt)
+        List<StringBuilder> pageStreams = new ArrayList<>();
+        StringBuilder currentStream = new StringBuilder();
+        int y = 790;
+        for (String[] entry : lines) {
+            if (y < 60) {
+                pageStreams.add(currentStream);
+                currentStream = new StringBuilder();
+                y = 790;
+            }
+            if ("LINE".equals(entry[0])) {
+                currentStream.append(String.format("0.8 w 50 %d m 545 %d l S\n", y + 4, y + 4));
+                y -= 14;
+            } else {
+                String fontRef = "B".equals(entry[0]) ? "/F2" : "/F1";
+                int fontSize = Integer.parseInt(entry[1]);
+                currentStream.append("BT ")
+                        .append(fontRef).append(" ").append(fontSize).append(" Tf ")
+                        .append("50 ").append(y).append(" Td ")
+                        .append("(").append(escapePdfString(entry[2])).append(") Tj ET\n");
+                y -= (fontSize >= 14 ? 20 : 15);
+            }
+        }
+        pageStreams.add(currentStream);
+
+        int pageCount = pageStreams.size();
+        // Objek: 1=Catalog, 2=Pages, 3=Helvetica, 4=Helvetica-Bold, lalu tiap halaman = (Page, Content)
+        int totalObjects = 4 + pageCount * 2;
+        List<byte[]> objects = new ArrayList<>();
+        objects.add("<< /Type /Catalog /Pages 2 0 R >>".getBytes(StandardCharsets.ISO_8859_1));
+
+        StringBuilder kids = new StringBuilder();
+        for (int p = 0; p < pageCount; p++) {
+            int pageObjNum = 5 + p * 2;
+            if (p > 0) kids.append(" ");
+            kids.append(pageObjNum).append(" 0 R");
+        }
+        objects.add(("<< /Type /Pages /Kids [ " + kids + " ] /Count " + pageCount + " >>")
+                .getBytes(StandardCharsets.ISO_8859_1));
+        objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .getBytes(StandardCharsets.ISO_8859_1));
+        objects.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+                .getBytes(StandardCharsets.ISO_8859_1));
+
+        for (int p = 0; p < pageCount; p++) {
+            int contentObjNum = 6 + p * 2;
+            String pageDict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+                    + "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> "
+                    + "/Contents " + contentObjNum + " 0 R >>";
+            objects.add(pageDict.getBytes(StandardCharsets.ISO_8859_1));
+
+            byte[] streamBytes = pageStreams.get(p).toString().getBytes(StandardCharsets.ISO_8859_1);
+            String streamObj = "<< /Length " + streamBytes.length + " >>\nstream\n"
+                    + new String(streamBytes, StandardCharsets.ISO_8859_1) + "endstream";
+            objects.add(streamObj.getBytes(StandardCharsets.ISO_8859_1));
+        }
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write("%PDF-1.4\n".getBytes(StandardCharsets.ISO_8859_1));
+        int[] offsets = new int[totalObjects + 1];
+        for (int i = 0; i < totalObjects; i++) {
+            offsets[i + 1] = out.size();
+            out.write(((i + 1) + " 0 obj\n").getBytes(StandardCharsets.ISO_8859_1));
+            out.write(objects.get(i));
+            out.write("\nendobj\n".getBytes(StandardCharsets.ISO_8859_1));
+        }
+        int xrefOffset = out.size();
+        out.write(("xref\n0 " + (totalObjects + 1) + "\n").getBytes(StandardCharsets.ISO_8859_1));
+        out.write("0000000000 65535 f \n".getBytes(StandardCharsets.ISO_8859_1));
+        for (int i = 1; i <= totalObjects; i++) {
+            out.write(String.format("%010d 00000 n \n", offsets[i]).getBytes(StandardCharsets.ISO_8859_1));
+        }
+        out.write(("trailer\n<< /Size " + (totalObjects + 1) + " /Root 1 0 R >>\n"
+                + "startxref\n" + xrefOffset + "\n%%EOF\n").getBytes(StandardCharsets.ISO_8859_1));
+
+        try (FileOutputStream fos = new FileOutputStream(outputFile)) {
+            fos.write(out.toByteArray());
+        }
+    }
+
+    private static String safePdfText(String text) {
+        if (text == null) return "-";
+        return text.replaceAll("[\\r\\n]+", " ").replaceAll("[^\\x20-\\xFF]", "?");
+    }
+
+    private static String escapePdfString(String text) {
+        return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)");
+    }
+
+    private static List<String> wrapText(String text, int maxChars) {
+        List<String> result = new ArrayList<>();
+        String[] words = text.split("\\s+");
+        StringBuilder line = new StringBuilder();
+        for (String w : words) {
+            if (line.length() > 0 && line.length() + 1 + w.length() > maxChars) {
+                result.add(line.toString());
+                line.setLength(0);
+            }
+            if (line.length() > 0) line.append(" ");
+            line.append(w);
+        }
+        if (line.length() > 0) result.add(line.toString());
+        if (result.isEmpty()) result.add("");
+        return result;
     }
 
     // ================== HALAMAN KERANJANG ==================
@@ -895,11 +1154,11 @@ public class BukaBukuApp {
         
         btnCheckout.addActionListener(e -> {
             List<CartItem> selectedItems = new ArrayList<>();
-            int subtotal = 0;
+            long subtotal = 0;
             for (CartItem item : cartData) {
                 if (item.selected) {
                     selectedItems.add(item);
-                    subtotal += (item.book.price * item.qty);
+                    subtotal += ((long) item.book.price * item.qty);
                 }
             }
             if (selectedItems.isEmpty()) {
@@ -1000,7 +1259,7 @@ public class BukaBukuApp {
         rightArea.setOpaque(false);
         
         JLabel subtotal = new JLabel("<html><div style='text-align: right;'><span style='font-size:10px;color:gray;'>Subtotal</span><br/><b>" + 
-                                     String.format("Rp %,d", item.book.price * item.qty).replace(',', '.') + "</b></div></html>");
+                                     formatRupiah((long) item.book.price * item.qty) + "</b></div></html>");
         subtotal.setForeground(COLOR_PINK_SOLID);
         
         // TOMBOL HAPUS - Tanpa emoji, pakai RoundedButton
@@ -1031,7 +1290,7 @@ public class BukaBukuApp {
                 }
                 lblQty.setText(String.valueOf(item.qty)); 
                 subtotal.setText("<html><div style='text-align: right;'><span style='font-size:10px;color:gray;'>Subtotal</span><br/><b>" + 
-                                 String.format("Rp %,d", item.book.price * item.qty).replace(',', '.') + "</b></div></html>");
+                                 formatRupiah((long) item.book.price * item.qty) + "</b></div></html>");
                 updateRingkasanBelanja(); 
             }
         });
@@ -1053,7 +1312,7 @@ public class BukaBukuApp {
             }
             lblQty.setText(String.valueOf(item.qty)); 
             subtotal.setText("<html><div style='text-align: right;'><span style='font-size:10px;color:gray;'>Subtotal</span><br/><b>" + 
-                             String.format("Rp %,d", item.book.price * item.qty).replace(',', '.') + "</b></div></html>");
+                             formatRupiah((long) item.book.price * item.qty) + "</b></div></html>");
             updateRingkasanBelanja();
         });
 
@@ -1100,44 +1359,42 @@ public class BukaBukuApp {
         subtitleLabel.setForeground(TEXT_MUTED);
         subtitleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 
+        JPanel searchRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
+        searchRow.setOpaque(false);
+        searchRow.setMaximumSize(new Dimension(740, 44));
+        searchRow.setAlignmentX(Component.CENTER_ALIGNMENT);
+
         JPanel searchContainer = new RoundedPanel(20, Color.WHITE);
         searchContainer.setLayout(new FlowLayout(FlowLayout.LEFT, 12, 8));
-        searchContainer.setMaximumSize(new Dimension(480, 42));
-        searchContainer.setAlignmentX(Component.CENTER_ALIGNMENT);
+        searchContainer.setPreferredSize(new Dimension(430, 42));
         
-        String placeholderText = "Cari judul buku atau penulis...";
-        JTextField searchField = new JTextField(placeholderText);
-        searchField.setBorder(null);
-        searchField.setBackground(Color.WHITE);
-        searchField.setForeground(TEXT_MUTED);
-        searchField.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        searchField.setPreferredSize(new Dimension(410, 22));
+        katalogSearchField = new JTextField(SEARCH_PLACEHOLDER);
+        katalogSearchField.setBorder(null);
+        katalogSearchField.setBackground(Color.WHITE);
+        katalogSearchField.setForeground(TEXT_MUTED);
+        katalogSearchField.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        katalogSearchField.setPreferredSize(new Dimension(370, 22));
 
-        searchField.addFocusListener(new FocusAdapter() {
+        katalogSearchField.addFocusListener(new FocusAdapter() {
             @Override
             public void focusGained(FocusEvent e) {
-                if (searchField.getText().equals(placeholderText)) {
-                    searchField.setText("");
-                    searchField.setForeground(TEXT_DARK);
+                if (katalogSearchField.getText().equals(SEARCH_PLACEHOLDER)) {
+                    katalogSearchField.setText("");
+                    katalogSearchField.setForeground(TEXT_DARK);
                 }
             }
             @Override
             public void focusLost(FocusEvent e) {
-                if (searchField.getText().trim().isEmpty()) {
-                    searchField.setText(placeholderText);
-                    searchField.setForeground(TEXT_MUTED);
+                if (katalogSearchField.getText().trim().isEmpty()) {
+                    katalogSearchField.setText(SEARCH_PLACEHOLDER);
+                    katalogSearchField.setForeground(TEXT_MUTED);
                 }
             }
         });
 
-        searchField.getDocument().addDocumentListener(new DocumentListener() {
+        katalogSearchField.getDocument().addDocumentListener(new DocumentListener() {
             private void triggerSearch() {
-                String txt = searchField.getText();
-                if (!txt.equals(placeholderText)) {
-                    filterKatalog(txt, frame);
-                } else {
-                    filterKatalog("", frame);
-                }
+                filterKatalog(currentSearchQuery(), frame);
             }
             public void insertUpdate(DocumentEvent e) { triggerSearch(); }
             public void removeUpdate(DocumentEvent e) { triggerSearch(); }
@@ -1145,13 +1402,25 @@ public class BukaBukuApp {
         });
         
         searchContainer.add(new JLabel("🔍"));
-        searchContainer.add(searchField);
+        searchContainer.add(katalogSearchField);
+
+        katalogCategoryCombo = new JComboBox<>();
+        katalogCategoryCombo.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        katalogCategoryCombo.setBackground(Color.WHITE);
+        katalogCategoryCombo.setForeground(TEXT_DARK);
+        katalogCategoryCombo.setPreferredSize(new Dimension(205, 42));
+        katalogCategoryCombo.setBorder(BorderFactory.createLineBorder(COLOR_SAGE, 1, true));
+        refreshCategoryOptions();
+        katalogCategoryCombo.addActionListener(e -> filterKatalog(currentSearchQuery(), frame));
+
+        searchRow.add(searchContainer);
+        searchRow.add(katalogCategoryCombo);
 
         heroPanel.add(welcomeLabel);
         heroPanel.add(Box.createRigidArea(new Dimension(0, 4)));
         heroPanel.add(subtitleLabel);
         heroPanel.add(Box.createRigidArea(new Dimension(0, 20)));
-        heroPanel.add(searchContainer);
+        heroPanel.add(searchRow);
 
         katalogGridPanel = new JPanel(new GridLayout(0, 4, 20, 20));
         katalogGridPanel.setOpaque(false);
@@ -1243,7 +1512,7 @@ public class BukaBukuApp {
         catLabel.setFont(new Font("Segoe UI", Font.BOLD, 10));
         catLabel.setForeground(COLOR_DARK_GREEN);
         
-        JLabel titleLabel = new JLabel("<html><body style='width: 150px;'>" + book.title + "</body></html>");
+        JLabel titleLabel = new JLabel("<html><body style='width: 150px;'>" + escapeHtml(book.title) + "</body></html>");
         titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 16));
         titleLabel.setForeground(TEXT_DARK);
 
@@ -1252,7 +1521,8 @@ public class BukaBukuApp {
         authorLabel.setForeground(TEXT_MUTED);
 
         String shortDesc = book.description.length() > 60 ? book.description.substring(0, 60) + "..." : book.description;
-        JLabel descLabel = new JLabel("<html><body style='width: 160px; color: #6B7280; font-size: 11px;'>" + shortDesc + "</body></html>");
+        JLabel descLabel = new JLabel("<html><body style='width: 160px; color: #6B7280; font-size: 11px;'>"
+                + escapeHtml(shortDesc) + "</body></html>");
         
         JLabel readMoreLabel = new JLabel("Baca Selengkapnya");
         readMoreLabel.setFont(new Font("Segoe UI", Font.BOLD, 11));
@@ -1605,10 +1875,7 @@ public class BukaBukuApp {
             public void mouseClicked(MouseEvent e) {
                 if ("Login".equals(text)) {
                     if (currentUser != null) {
-                        JOptionPane.showMessageDialog(frame,
-                                "Nama: " + currentUser.fullName + "\nUsername: " + currentUser.username
-                                        + "\nEmail: " + currentUser.email + "\nRole: " + currentUser.role,
-                                "Profil Pengguna", JOptionPane.INFORMATION_MESSAGE);
+                        new ProfileDialog(frame).setVisible(true);
                     } else {
                         navigateTo("Login", frame);
                     }
@@ -1696,6 +1963,9 @@ class CartItem {
 class Order {
     String id, date, status;
     String customerName = "";
+    String phone = "";
+    String address = "";
+    String paymentMethod = "";
     List<CartItem> items;
     long total;
     public Order(String id, String date, List<CartItem> items, long total, String status) {
@@ -1706,15 +1976,15 @@ class Order {
 
 // ================== 🟢 CLASS DIALOG CHECKOUT & PEMBAYARAN ==================
 class CheckoutDialog extends JDialog {
-    public CheckoutDialog(JFrame parent, List<CartItem> selectedItems, int subtotal) {
+    public CheckoutDialog(JFrame parent, List<CartItem> selectedItems, long subtotal) {
         super(parent, true);
         setUndecorated(true);
         setSize(500, 560);
         setLocationRelativeTo(parent);
         setBackground(new Color(0, 0, 0, 0));
 
-        int ongkir = 10000;
-        int grandTotal = subtotal + ongkir;
+        long ongkir = 10000L;
+        long grandTotal = subtotal + ongkir;
 
         RoundedPanel mainCard = new RoundedPanel(25, Color.WHITE, new Color(200, 200, 200));
         mainCard.setLayout(new BorderLayout(15, 15));
@@ -1851,18 +2121,18 @@ class CheckoutDialog extends JDialog {
         summaryBox.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         summaryBox.add(new JLabel("Subtotal Buku:"));
-        JLabel lblSub = new JLabel("Rp " + String.format("%,d", subtotal).replace(',', '.'), SwingConstants.RIGHT);
+        JLabel lblSub = new JLabel(BukaBukuApp.formatRupiah(subtotal), SwingConstants.RIGHT);
         summaryBox.add(lblSub);
 
         summaryBox.add(new JLabel("Ongkos Kirim:"));
-        JLabel lblOngkir = new JLabel("Rp " + String.format("%,d", ongkir).replace(',', '.'), SwingConstants.RIGHT);
+        JLabel lblOngkir = new JLabel(BukaBukuApp.formatRupiah(ongkir), SwingConstants.RIGHT);
         summaryBox.add(lblOngkir);
 
         JLabel lblTotalTeks = new JLabel("Total Bayar:");
         lblTotalTeks.setFont(new Font("Segoe UI", Font.BOLD, 13));
         summaryBox.add(lblTotalTeks);
 
-        JLabel lblGrand = new JLabel("Rp " + String.format("%,d", grandTotal).replace(',', '.'), SwingConstants.RIGHT);
+        JLabel lblGrand = new JLabel(BukaBukuApp.formatRupiah(grandTotal), SwingConstants.RIGHT);
         lblGrand.setFont(new Font("Segoe UI", Font.BOLD, 16));
         lblGrand.setForeground(BukaBukuApp.COLOR_PINK_SOLID);
         summaryBox.add(lblGrand);
@@ -1885,6 +2155,13 @@ class CheckoutDialog extends JDialog {
                         "Peringatan", JOptionPane.WARNING_MESSAGE);
                 return;
             }
+            String hpDigits = hp.replaceAll("[^0-9]", "");
+            if (!hp.matches("^[0-9+\\-\\s]+$") || hpDigits.length() < 9 || hpDigits.length() > 15) {
+                JOptionPane.showMessageDialog(this,
+                        "Nomor Telepon / WhatsApp harus berupa angka yang valid (9-15 digit).",
+                        "Peringatan", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
 
             btnPay.setEnabled(false);
             btnPay.setText("Memproses Pesanan...");
@@ -1901,7 +2178,7 @@ class CheckoutDialog extends JDialog {
                         BukaBukuApp.orderHistory.add(0, newOrder);
                         BukaBukuApp.cartData.removeAll(selectedItems);
                         for (CartItem item : selectedItems) {
-                            item.book.stock -= item.qty;
+                            BukaBukuApp.syncBookStockLocally(item.book.id, item.qty);
                             BukaBukuApp.wishlistData.remove(item.book);
                         }
                         BukaBukuApp.updateNavbar();
@@ -1920,6 +2197,276 @@ class CheckoutDialog extends JDialog {
         mainCard.add(btnPay, BorderLayout.SOUTH);
 
         setContentPane(mainCard);
+    }
+}
+
+// ================== DIALOG PROFIL PENGGUNA ==================
+class ProfileDialog extends JDialog {
+    public ProfileDialog(JFrame parent) {
+        super(parent, true);
+        setUndecorated(true);
+        setSize(500, 650);
+        setLocationRelativeTo(parent);
+        setBackground(new Color(0, 0, 0, 0));
+
+        Database.UserAccount user = BukaBukuApp.currentUser;
+
+        RoundedPanel mainCard = new RoundedPanel(25, Color.WHITE, new Color(200, 200, 200));
+        mainCard.setLayout(new BorderLayout(0, 14));
+        mainCard.setBorder(new EmptyBorder(22, 26, 22, 26));
+
+        // 1. Header Dialog
+        JPanel header = new JPanel(new BorderLayout());
+        header.setOpaque(false);
+
+        JPanel titleBox = new JPanel();
+        titleBox.setLayout(new BoxLayout(titleBox, BoxLayout.Y_AXIS));
+        titleBox.setOpaque(false);
+
+        JLabel title = new JLabel("Profil Pengguna");
+        title.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        title.setForeground(BukaBukuApp.TEXT_DARK);
+
+        JLabel subtitle = new JLabel("Kelola informasi akun dan keamananmu");
+        subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        subtitle.setForeground(BukaBukuApp.TEXT_MUTED);
+
+        titleBox.add(title);
+        titleBox.add(Box.createRigidArea(new Dimension(0, 2)));
+        titleBox.add(subtitle);
+
+        RoundedPanel closeBtnPanel = new RoundedPanel(15, new Color(254, 226, 228));
+        closeBtnPanel.setPreferredSize(new Dimension(38, 38));
+        closeBtnPanel.setLayout(new GridBagLayout());
+        closeBtnPanel.setCursor(new Cursor(Cursor.HAND_CURSOR));
+
+        JLabel closeIcon = new JLabel("×");
+        closeIcon.setFont(new Font("Arial", Font.BOLD, 22));
+        closeIcon.setForeground(new Color(220, 53, 69));
+        closeBtnPanel.add(closeIcon);
+
+        closeBtnPanel.addMouseListener(new MouseAdapter() {
+            public void mouseClicked(MouseEvent e) { dispose(); }
+            public void mouseEntered(MouseEvent e) {
+                closeBtnPanel.setBackground(new Color(220, 53, 69));
+                closeIcon.setForeground(Color.WHITE);
+            }
+            public void mouseExited(MouseEvent e) {
+                closeBtnPanel.setBackground(new Color(254, 226, 228));
+                closeIcon.setForeground(new Color(220, 53, 69));
+            }
+        });
+
+        JPanel closeWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        closeWrap.setOpaque(false);
+        closeWrap.add(closeBtnPanel);
+
+        JPanel titleRow = new JPanel(new BorderLayout());
+        titleRow.setOpaque(false);
+        titleRow.setBorder(new EmptyBorder(0, 0, 12, 0));
+        titleRow.add(titleBox, BorderLayout.WEST);
+        titleRow.add(closeWrap, BorderLayout.EAST);
+
+        JSeparator headerSep = new JSeparator();
+        headerSep.setForeground(new Color(230, 230, 230));
+
+        header.add(titleRow, BorderLayout.CENTER);
+        header.add(headerSep, BorderLayout.SOUTH);
+
+        // 2. Body Form
+        JPanel bodyPanel = new JPanel();
+        bodyPanel.setLayout(new BoxLayout(bodyPanel, BoxLayout.Y_AXIS));
+        bodyPanel.setOpaque(false);
+
+        JTextField txtFullName = new JTextField(user == null ? "" : user.fullName);
+        JTextField txtUsername = new JTextField(user == null ? "" : user.username);
+
+        JTextField txtEmail = new JTextField(user == null ? "" : user.email);
+        txtEmail.setEditable(false);
+        txtEmail.setBackground(new Color(245, 245, 245));
+        txtEmail.setForeground(BukaBukuApp.TEXT_MUTED);
+
+        JTextField txtRole = new JTextField(user == null ? "" : user.role);
+        txtRole.setEditable(false);
+        txtRole.setBackground(new Color(245, 245, 245));
+        txtRole.setForeground(BukaBukuApp.TEXT_MUTED);
+
+        JPanel nameWrapper = BukaBukuApp.createInputWrapper("Nama Lengkap", txtFullName);
+        nameWrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel usernameWrapper = BukaBukuApp.createInputWrapper("Username", txtUsername);
+        usernameWrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel readOnlyRow = new JPanel(new GridLayout(1, 2, 12, 0));
+        readOnlyRow.setOpaque(false);
+        readOnlyRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        readOnlyRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 60));
+        readOnlyRow.add(BukaBukuApp.createInputWrapper("Email", txtEmail));
+        readOnlyRow.add(BukaBukuApp.createInputWrapper("Role", txtRole));
+
+        JSeparator passSep = new JSeparator();
+        passSep.setForeground(new Color(230, 230, 230));
+        passSep.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
+        passSep.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel lblPassSection = new JLabel("Ubah Password (Opsional)");
+        lblPassSection.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        lblPassSection.setForeground(BukaBukuApp.TEXT_DARK);
+        lblPassSection.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel lblPassHint = new JLabel("Kosongkan semua kolom password jika tidak ingin mengganti password.");
+        lblPassHint.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        lblPassHint.setForeground(BukaBukuApp.TEXT_MUTED);
+        lblPassHint.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPasswordField txtOldPass = new JPasswordField();
+        JPasswordField txtNewPass = new JPasswordField();
+        JPasswordField txtConfirmPass = new JPasswordField();
+        char defaultEcho = txtOldPass.getEchoChar();
+
+        JPanel oldPassWrapper = BukaBukuApp.createInputWrapper("Password Lama", txtOldPass);
+        oldPassWrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel newPassWrapper = BukaBukuApp.createInputWrapper("Password Baru (minimal 8 karakter)", txtNewPass);
+        newPassWrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel confirmPassWrapper = BukaBukuApp.createInputWrapper("Konfirmasi Password Baru", txtConfirmPass);
+        confirmPassWrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JCheckBox chkShowPass = new JCheckBox("Tampilkan password");
+        chkShowPass.setOpaque(false);
+        chkShowPass.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        chkShowPass.setForeground(BukaBukuApp.TEXT_MUTED);
+        chkShowPass.setAlignmentX(Component.LEFT_ALIGNMENT);
+        chkShowPass.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        chkShowPass.addActionListener(e -> {
+            char echo = chkShowPass.isSelected() ? (char) 0 : defaultEcho;
+            txtOldPass.setEchoChar(echo);
+            txtNewPass.setEchoChar(echo);
+            txtConfirmPass.setEchoChar(echo);
+        });
+
+        JLabel lblError = new JLabel(" ");
+        lblError.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        lblError.setForeground(new Color(220, 53, 69));
+        lblError.setAlignmentX(Component.LEFT_ALIGNMENT);
+        lblError.setPreferredSize(new Dimension(448, 32));
+        lblError.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+
+        bodyPanel.add(nameWrapper);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 8)));
+        bodyPanel.add(usernameWrapper);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 8)));
+        bodyPanel.add(readOnlyRow);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 12)));
+        bodyPanel.add(passSep);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+        bodyPanel.add(lblPassSection);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 2)));
+        bodyPanel.add(lblPassHint);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 8)));
+        bodyPanel.add(oldPassWrapper);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 8)));
+        bodyPanel.add(newPassWrapper);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 8)));
+        bodyPanel.add(confirmPassWrapper);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 6)));
+        bodyPanel.add(chkShowPass);
+        bodyPanel.add(Box.createRigidArea(new Dimension(0, 6)));
+        bodyPanel.add(lblError);
+
+        // 3. Footer Actions
+        JPanel actions = new JPanel(new GridLayout(1, 2, 12, 0));
+        actions.setOpaque(false);
+
+        RoundedButton btnCancel = new RoundedButton("Batal", new Color(156, 163, 175), Color.WHITE);
+        btnCancel.setPreferredSize(new Dimension(0, 44));
+        btnCancel.addActionListener(e -> dispose());
+
+        RoundedButton btnSave = new RoundedButton("Simpan Perubahan", BukaBukuApp.COLOR_DARK_GREEN, Color.WHITE);
+        btnSave.setPreferredSize(new Dimension(0, 44));
+        btnSave.addActionListener(e -> {
+            if (user == null) {
+                dispose();
+                return;
+            }
+            lblError.setText(" ");
+            String fullName = txtFullName.getText().trim();
+            String username = txtUsername.getText().trim();
+            String oldPass = new String(txtOldPass.getPassword());
+            String newPass = new String(txtNewPass.getPassword());
+            String confirmPass = new String(txtConfirmPass.getPassword());
+
+            if (fullName.isEmpty()) {
+                lblError.setText("<html>Nama lengkap wajib diisi.</html>");
+                return;
+            }
+            if (username.isEmpty()) {
+                lblError.setText("<html>Username wajib diisi.</html>");
+                return;
+            }
+            if (username.matches(".*\\s+.*")) {
+                lblError.setText("<html>Username tidak boleh mengandung spasi.</html>");
+                return;
+            }
+
+            boolean wantsPasswordChange = !oldPass.isEmpty() || !newPass.isEmpty() || !confirmPass.isEmpty();
+            if (wantsPasswordChange) {
+                if (oldPass.isEmpty()) {
+                    lblError.setText("<html>Password lama wajib diisi untuk mengubah password.</html>");
+                    return;
+                }
+                if (newPass.isEmpty()) {
+                    lblError.setText("<html>Password baru wajib diisi.</html>");
+                    return;
+                }
+                if (newPass.length() < 8) {
+                    lblError.setText("<html>Password baru harus memiliki minimal 8 karakter.</html>");
+                    return;
+                }
+                if (!newPass.equals(confirmPass)) {
+                    lblError.setText("<html>Konfirmasi password baru tidak cocok.</html>");
+                    return;
+                }
+            }
+
+            btnSave.setEnabled(false);
+            btnSave.setText("Menyimpan...");
+            new SwingWorker<Database.UserAccount, Void>() {
+                protected Database.UserAccount doInBackground() throws Exception {
+                    return Database.updateProfile(
+                            user.id,
+                            fullName,
+                            username,
+                            wantsPasswordChange ? oldPass : null,
+                            wantsPasswordChange ? newPass : null);
+                }
+
+                protected void done() {
+                    btnSave.setEnabled(true);
+                    btnSave.setText("Simpan Perubahan");
+                    try {
+                        Database.UserAccount updated = get();
+                        BukaBukuApp.currentUser = updated;
+                        BukaBukuApp.updateNavbar();
+                        dispose();
+                        BukaBukuApp.showNotificationToast(parent, "Profil berhasil diperbarui!");
+                    } catch (Exception ex) {
+                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                        lblError.setText("<html>" + cause.getMessage() + "</html>");
+                    }
+                }
+            }.execute();
+        });
+
+        actions.add(btnCancel);
+        actions.add(btnSave);
+
+        mainCard.add(header, BorderLayout.NORTH);
+        mainCard.add(bodyPanel, BorderLayout.CENTER);
+        mainCard.add(actions, BorderLayout.SOUTH);
+
+        setContentPane(mainCard);
+        pack();
+        setSize(new Dimension(500, Math.max(getPreferredSize().height, 640)));
+        setLocationRelativeTo(parent);
     }
 }
 
