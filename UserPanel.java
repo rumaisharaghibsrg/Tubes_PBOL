@@ -7,7 +7,7 @@ import java.util.List;
 
 class UserPanel extends JPanel {
     DefaultTableModel model;
-    JLabel total = new JLabel("0"), active = new JLabel("0"), sellers = new JLabel("0"), admins = new JLabel("0");
+    JLabel total = new JLabel("0"), active = new JLabel("0"), admins = new JLabel("0");
 
     UserPanel() {
         setLayout(new BorderLayout(0, 20));
@@ -17,8 +17,7 @@ class UserPanel extends JPanel {
         JPanel stats = AdminDashboardApp.statsPanel(
                 AdminDashboardApp.statCard("Total Pengguna", total, AdminDashboardApp.HEADER_ROSE),
                 AdminDashboardApp.statCard("Pengguna Aktif", active, AdminDashboardApp.SAGE_GREEN),
-                AdminDashboardApp.statCard("Total Penjual", sellers, AdminDashboardApp.HEADER_ROSE),
-                AdminDashboardApp.statCard("Total Admin", admins, AdminDashboardApp.SAGE_GREEN));
+                AdminDashboardApp.statCard("Total Admin", admins, AdminDashboardApp.HEADER_ROSE));
         add(AdminDashboardApp.pageHeader("Manajemen Pengguna", stats), BorderLayout.NORTH);
 
         AdminRoundedPanel card = AdminDashboardApp.whiteCard();
@@ -96,7 +95,7 @@ class UserPanel extends JPanel {
                 BorderFactory.createLineBorder(AdminDashboardApp.HEADER_ROSE, 1, true),
                 new EmptyBorder(6, 12, 6, 12)));
 
-        JComboBox<String> role = AdminDashboardApp.combo("Pelanggan", "Penjual", "Admin");
+        JComboBox<String> role = AdminDashboardApp.combo("Pelanggan", "Admin");
         JComboBox<String> status = AdminDashboardApp.combo("Aktif", "Nonaktif");
 
         Integer actorId = BukaBukuApp.currentUser == null ? null : BukaBukuApp.currentUser.id;
@@ -116,7 +115,7 @@ class UserPanel extends JPanel {
             email.setBackground(new Color(245, 245, 245));
             email.setToolTipText("Alamat email hanya dapat diubah oleh pengguna.");
 
-            role.setSelectedItem(originalRole);
+            role.setSelectedItem("Admin".equalsIgnoreCase(originalRole) ? "Admin" : "Pelanggan");
             status.setSelectedItem(originalStatus);
             if (editingSelf) {
                 role.setEnabled(false);
@@ -250,15 +249,13 @@ class UserPanel extends JPanel {
     }
 
     void updateStats() {
-        int a = 0, s = 0, ad = 0;
+        int a = 0, ad = 0;
         for (int i = 0; i < model.getRowCount(); i++) {
             if ("Aktif".equals(model.getValueAt(i, 4))) a++;
-            if ("Penjual".equals(model.getValueAt(i, 3))) s++;
             if ("Admin".equals(model.getValueAt(i, 3))) ad++;
         }
         total.setText(String.valueOf(model.getRowCount()));
         active.setText(String.valueOf(a));
-        sellers.setText(String.valueOf(s));
         admins.setText(String.valueOf(ad));
     }
 }

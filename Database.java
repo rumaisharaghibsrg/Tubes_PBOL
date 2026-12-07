@@ -67,6 +67,8 @@ final class Database {
                     + "email VARCHAR(255) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL,"
                     + "role VARCHAR(40) NOT NULL DEFAULT 'Pelanggan',"
                     + "status VARCHAR(40) NOT NULL DEFAULT 'Aktif')");
+            statement.executeUpdate(
+                    "UPDATE users SET role = 'Pelanggan' WHERE LOWER(TRIM(role)) NOT IN ('admin', 'pelanggan')");
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS orders ("
                     + "id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,"
                     + "user_id BIGINT NULL, customer_name VARCHAR(255) NOT NULL,"
@@ -294,6 +296,13 @@ final class Database {
         }
     }
 
+    private static String normalizeRole(String role) {
+        if (role != null && "Admin".equalsIgnoreCase(role.trim())) {
+            return "Admin";
+        }
+        return "Pelanggan";
+    }
+
     static List<UserAccount> getUsers() throws SQLException {
         List<UserAccount> users = new ArrayList<>();
         try (Connection connection = connect();
@@ -303,7 +312,7 @@ final class Database {
             while (rows.next()) {
                 users.add(new UserAccount(rows.getInt("id"), rows.getString("full_name"),
                         rows.getString("username"), rows.getString("email"),
-                        rows.getString("role"), rows.getString("status")));
+                        normalizeRole(rows.getString("role")), rows.getString("status")));
             }
         }
         return users;
@@ -311,6 +320,7 @@ final class Database {
 
     static int createUser(String fullName, String username, String email, String password,
                           String role, String status) throws SQLException {
+        String normalizedRole = normalizeRole(role);
         String sql = "INSERT INTO users (full_name, username, email, password_hash, role, status) "
                 + "VALUES (?, ?, ?, ?, ?, ?)";
         try (Connection connection = connect(); PreparedStatement insert = connection.prepareStatement(
@@ -319,7 +329,7 @@ final class Database {
             insert.setString(2, username);
             insert.setString(3, email);
             insert.setString(4, hashPassword(password));
-            insert.setString(5, role);
+            insert.setString(5, normalizedRole);
             insert.setString(6, status);
             insert.executeUpdate();
             try (ResultSet keys = insert.getGeneratedKeys()) {
@@ -337,8 +347,9 @@ final class Database {
 
     static void updateUser(int id, String role, String status, Integer actorUserId)
             throws SQLException {
+        String normalizedRole = normalizeRole(role);
         if (actorUserId != null && id == actorUserId
-                && (!"Admin".equalsIgnoreCase(role) || !"Aktif".equalsIgnoreCase(status))) {
+                && (!"Admin".equalsIgnoreCase(normalizedRole) || !"Aktif".equalsIgnoreCase(status))) {
             throw new SQLException("Anda tidak dapat menonaktifkan atau menurunkan role akun yang sedang digunakan untuk login.");
         }
         try (Connection connection = connect()) {
@@ -354,13 +365,13 @@ final class Database {
                                 && "Aktif".equalsIgnoreCase(rs.getString("status"));
                     }
                 }
-                boolean remainsActiveAdmin = "Admin".equalsIgnoreCase(role) && "Aktif".equalsIgnoreCase(status);
+                boolean remainsActiveAdmin = "Admin".equalsIgnoreCase(normalizedRole) && "Aktif".equalsIgnoreCase(status);
                 if (wasActiveAdmin && !remainsActiveAdmin && countActiveAdmins(connection) <= 1) {
                     throw new SQLException("Tidak dapat menonaktifkan atau mengubah role satu-satunya akun Admin yang aktif.");
                 }
                 try (PreparedStatement update = connection.prepareStatement(
                         "UPDATE users SET role=?, status=? WHERE id=?")) {
-                    update.setString(1, role);
+                    update.setString(1, normalizedRole);
                     update.setString(2, status);
                     update.setInt(3, id);
                     if (update.executeUpdate() != 1) throw new SQLException("Pengguna tidak ditemukan.");
@@ -416,7 +427,7 @@ final class Database {
                     if (!row.next()) throw new SQLException("Pengguna tidak ditemukan.");
                     email = row.getString("email");
                     currentHash = row.getString("password_hash");
-                    role = row.getString("role");
+                    role = normalizeRole(row.getString("role"));
                     status = row.getString("status");
                 }
             }
@@ -515,7 +526,7 @@ final class Database {
                 }
                 return new UserAccount(row.getInt("id"), row.getString("full_name"),
                         row.getString("username"), row.getString("email"),
-                        row.getString("role"), row.getString("status"));
+                        normalizeRole(row.getString("role")), row.getString("status"));
             }
         }
     }
