@@ -8,9 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Utilitas untuk mengekspor struk pesanan ke format dokumen PDF 1.4 standar.
- */
 final class ReceiptPdfExporter {
     private ReceiptPdfExporter() {}
 

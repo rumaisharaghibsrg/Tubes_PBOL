@@ -4,9 +4,6 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
-/**
- * Dialog modal detail deskripsi lengkap sebuah buku.
- */
 class ModernDetailDialog extends JDialog {
     public ModernDetailDialog(JFrame parent, Book book) {
         super(parent, true);

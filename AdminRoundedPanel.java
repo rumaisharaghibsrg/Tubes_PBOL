@@ -1,9 +1,6 @@
 import javax.swing.*;
 import java.awt.*;
 
-/**
- * Panel custom bersudut membulat untuk dashboard admin BukaBuku.
- */
 class AdminRoundedPanel extends JPanel {
     private final int radius;
     private Color background;

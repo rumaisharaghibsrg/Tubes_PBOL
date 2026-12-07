@@ -1,9 +1,6 @@
 import javax.swing.*;
 import java.awt.*;
 
-/**
- * Tombol custom bersudut membulat untuk dashboard admin BukaBuku.
- */
 class AdminRoundedButton extends JButton {
     private final Color bg;
 

@@ -1,9 +1,6 @@
 import javax.swing.*;
 import java.awt.*;
 
-/**
- * Tombol custom bersudut membulat untuk antarmuka pengguna BukaBuku.
- */
 class RoundedButton extends JButton {
     private Color bg;
 

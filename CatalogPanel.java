@@ -11,9 +11,6 @@ import java.awt.event.MouseEvent;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/**
- * Halaman beranda katalog buku beserta pencarian real-time, filter kategori, dan kartu buku.
- */
 class CatalogPanel extends JScrollPane {
     private static final String SEARCH_PLACEHOLDER = "Cari judul buku atau penulis...";
 

@@ -10,11 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Entry point utama dan koordinator navigasi/sesi untuk aplikasi pelanggan BukaBuku.
- */
 public class BukaBukuApp {
-    // Tema Warna (Didefinisikan persis tanpa perubahan warna)
     static final Color COLOR_PINK_SOFT = new Color(246, 226, 233);
     static final Color COLOR_PINK_SOLID = new Color(244, 114, 182);
     static final Color COLOR_CREAM = new Color(253, 251, 247);
@@ -26,7 +22,6 @@ public class BukaBukuApp {
     static final Color TEXT_DARK = new Color(31, 41, 55);
     static final Color TEXT_MUTED = new Color(107, 114, 128);
 
-    // State & Komponen Global
     static JFrame mainFrame;
     static CardLayout cardLayout = new CardLayout();
     static JPanel cardPanel = new JPanel(cardLayout);
@@ -125,7 +120,6 @@ public class BukaBukuApp {
             contentPane.setBackground(COLOR_CREAM);
             frame.setContentPane(contentPane);
 
-            // 1. NAVBAR
             JPanel navbar = new JPanel(new BorderLayout());
             navbar.setOpaque(true);
             navbar.setBackground(COLOR_SAGE);
@@ -188,7 +182,6 @@ public class BukaBukuApp {
             menuPanel.add(btnKembaliAdmin);
             navbar.add(menuPanel, BorderLayout.EAST);
 
-            // 2. SETUP PANEL PER FITUR
             catalogPanel = new CatalogPanel(frame);
             wishlistPanel = new WishlistPanel(frame);
             cartPanel = new CartPanel(frame);
@@ -223,7 +216,6 @@ public class BukaBukuApp {
         }
     }
 
-    // ================== HELPER FOOTER MINIMALIS ==================
     static JPanel createFooter() {
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER));
         footer.setBackground(COLOR_CREAM);
@@ -236,7 +228,6 @@ public class BukaBukuApp {
         return footer;
     }
 
-    // ================== LOGIKA NAVIGASI & SINKRONISASI ==================
     static void navigateTo(String page, JFrame frame) {
         if (currentUser == null && !"Login".equals(page) && !"Daftar".equals(page)) {
             page = "Login";
@@ -416,7 +407,6 @@ public class BukaBukuApp {
         updateNavbar();
     }
 
-    // ================== HELPER BERSAMA ==================
     static String formatRupiah(long amount) {
         return "Rp " + String.format("%,d", amount).replace(',', '.');
     }

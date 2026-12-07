@@ -1,6 +1,3 @@
-/**
- * Model data buku untuk katalog, keranjang, wishlist, dan dashboard admin.
- */
 class Book {
     int id, stock;
     String title, author, category, imagePath, description;

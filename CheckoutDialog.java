@@ -5,9 +5,6 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.List;
 
-/**
- * Dialog modal pembayaran dan checkout pesanan.
- */
 class CheckoutDialog extends JDialog {
     public CheckoutDialog(JFrame parent, List<CartItem> selectedItems, long subtotal) {
         super(parent, true);

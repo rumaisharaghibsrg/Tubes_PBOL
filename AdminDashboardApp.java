@@ -13,12 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
-/**
- * Kerangka utama dan navigasi sidebar untuk Dashboard Admin BukaBuku.
- */
 public class AdminDashboardApp {
 
-    // Palet warna elegan Kelompok 6
     static final Color DUSTY_ROSE  = new Color(200, 135, 137);
     static final Color HEADER_ROSE = new Color(214, 153, 155);
     static final Color SOFT_PINK   = new Color(254, 226, 228);
@@ -420,7 +416,6 @@ public class AdminDashboardApp {
             contentPane.setBackground(SOFT_PINK);
             newFrame.setContentPane(contentPane);
 
-            // --- SIDEBAR DENGAN LOGO & TULISAN BUKABUKU ---
             JPanel sidebar = new JPanel();
             sidebar.setOpaque(true);
             sidebar.setBackground(DUSTY_ROSE);

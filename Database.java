@@ -22,16 +22,25 @@ final class Database {
 
     static Connection connect() throws SQLException {
         String url = setting("DB_URL",
-                "jdbc:mysql://localhost:3306/tubespbol?createDatabaseIfNotExist=true&useSSL=false"
-                        + "&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=10000");
+                "jdbc:mysql://127.0.0.1:3306/tubespbol?createDatabaseIfNotExist=true&useSSL=false"
+                        + "&allowPublicKeyRetrieval=true&serverTimezone=Asia/Jakarta&connectTimeout=5000&socketTimeout=10000");
         String user = setting("DB_USER", "root");
-        String password = setting("DB_PASSWORD", "");
+        String password = passwordSetting("DB_PASSWORD", "");
         return DriverManager.getConnection(url, user, password);
     }
 
     private static String setting(String name, String fallback) {
-        String value = System.getenv(name);
-        return value == null || value.trim().isEmpty() ? fallback : value.trim();
+        String prop = System.getProperty(name);
+        if (prop != null && !prop.trim().isEmpty()) return prop.trim();
+        String env = System.getenv(name);
+        return env == null || env.trim().isEmpty() ? fallback : env.trim();
+    }
+
+    private static String passwordSetting(String name, String fallback) {
+        String prop = System.getProperty(name);
+        if (prop != null) return prop;
+        String env = System.getenv(name);
+        return env == null ? fallback : env;
     }
 
     static void initialize() throws SQLException {
@@ -765,7 +774,6 @@ final class Database {
                         update.setLong(4, id);
                         if (update.executeUpdate() != 1) throw new SQLException("Pesanan tidak ditemukan.");
                     }
-                    // Pertahankan rincian order_items jika sudah ada (cegah destructive update)
                     try (PreparedStatement check = connection.prepareStatement(
                             "SELECT COUNT(*) FROM order_items WHERE order_id=?")) {
                         check.setLong(1, id);
@@ -902,7 +910,6 @@ final class Database {
         return String.format("ORD-%03d", id);
     }
 
-    // ================== WISHLIST OPERATIONS ==================
     static List<Book> getWishlist(int userId) throws SQLException {
         List<Book> list = new ArrayList<>();
         String sql = "SELECT b.id, b.title, b.author, b.category, b.price, b.image_path, b.description, b.stock "
@@ -940,7 +947,6 @@ final class Database {
         }
     }
 
-    // ================== CART OPERATIONS ==================
     static List<CartItem> getCart(int userId) throws SQLException {
         List<CartItem> list = new ArrayList<>();
         String sql = "SELECT c.quantity, b.id, b.title, b.author, b.category, b.price, b.image_path, b.description, b.stock "

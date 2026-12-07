@@ -2,9 +2,6 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
-/**
- * Halaman Riwayat Belanja: daftar kartu pesanan, ringkasan belanja, dan ekspor struk PDF.
- */
 class OrderHistoryPanel extends JScrollPane {
     private final JFrame parentFrame;
     private final JPanel listPanel;

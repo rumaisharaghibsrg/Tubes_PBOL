@@ -4,9 +4,6 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
-/**
- * Dialog profil pengguna untuk memperbarui Nama Lengkap, Username, dan Password (opsional).
- */
 class ProfileDialog extends JDialog {
     public ProfileDialog(JFrame parent) {
         super(parent, true);

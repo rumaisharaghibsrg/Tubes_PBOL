@@ -5,9 +5,6 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.List;
 
-/**
- * Panel autentikasi (Login dan Pendaftaran akun baru).
- */
 final class AuthPanels {
     private AuthPanels() {}
 

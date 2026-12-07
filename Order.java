@@ -1,9 +1,6 @@
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Model transaksi pesanan pelanggan.
- */
 class Order {
     String id, date, status;
     String customerName = "";

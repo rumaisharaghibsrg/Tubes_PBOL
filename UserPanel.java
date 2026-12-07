@@ -5,9 +5,6 @@ import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.util.List;
 
-/**
- * Panel admin untuk manajemen pengguna, role, status akun, serta proteksi akun admin aktif.
- */
 class UserPanel extends JPanel {
     DefaultTableModel model;
     JLabel total = new JLabel("0"), active = new JLabel("0"), sellers = new JLabel("0"), admins = new JLabel("0");

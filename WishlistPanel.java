@@ -2,9 +2,6 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
-/**
- * Halaman Wishlist pengguna beserta logika tambah/hapus wishlist dan pindah ke keranjang.
- */
 class WishlistPanel extends JScrollPane {
     private final JFrame parentFrame;
     private final JPanel gridPanel;

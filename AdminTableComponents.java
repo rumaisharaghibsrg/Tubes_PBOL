@@ -4,9 +4,6 @@ import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableCellRenderer;
 import java.awt.*;
 
-/**
- * Kumpulan renderer dan editor sel JTable untuk panel-panel dashboard admin.
- */
 class ActionRenderer extends JPanel implements TableCellRenderer {
     final JButton edit;
     final JButton delete = AdminDashboardApp.smallActionButton("Hapus", AdminDashboardApp.RED);

@@ -1,9 +1,6 @@
 import javax.swing.*;
 import java.awt.*;
 
-/**
- * Panel custom bersudut membulat untuk antarmuka pengguna BukaBuku.
- */
 class RoundedPanel extends JPanel {
     private int radius;
     private Color bgColor;

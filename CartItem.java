@@ -1,6 +1,3 @@
-/**
- * Model item di dalam keranjang belanja maupun rincian pesanan.
- */
 class CartItem {
     Book book;
     int qty;

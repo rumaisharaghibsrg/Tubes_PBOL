@@ -5,9 +5,6 @@ import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.util.List;
 
-/**
- * Panel admin untuk manajemen pesanan masuk, pembaruan status, dan penguncian pesanan final.
- */
 class OrderPanel extends JPanel {
     DefaultTableModel model;
     JLabel total = new JLabel("0"), pending = new JLabel("0"), completed = new JLabel("0");

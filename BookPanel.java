@@ -6,9 +6,6 @@ import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Panel admin untuk manajemen katalog dan stok buku (termasuk soft delete dengan proteksi pesanan aktif).
- */
 class BookPanel extends JPanel {
     DefaultTableModel model;
     JTable table;

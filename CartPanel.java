@@ -4,9 +4,6 @@ import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Halaman Keranjang Belanja: daftar item, ubah qty, pilih item, ringkasan total, dan pemicu checkout.
- */
 class CartPanel extends JScrollPane {
     private final JFrame parentFrame;
     private final JPanel listPanel;
