@@ -11,8 +11,8 @@ Requirements: Java 11 or newer, Maven, and Laragon (MySQL).
 2. Compile and start the application (single Login entry point):
 
    ```powershell
-   javac -encoding UTF-8 -cp ".;mysql-connector-j-8.4.0.jar" Database.java BukaBukuApp.java AdminDashboardApp.java
-   java -cp ".;mysql-connector-j-8.4.0.jar" BukaBukuApp
+   javac -d out -encoding UTF-8 -cp ".;mysql-connector-j-8.4.0.jar" *.java
+   java -cp "out;mysql-connector-j-8.4.0.jar" BukaBukuApp
    ```
 
    Or with Maven:
